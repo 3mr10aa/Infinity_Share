@@ -42,10 +42,16 @@ class TransferService : Service() {
         startForeground(1, notification)
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
 
+    /* التنضيف كله هنا وبس: النظام بيوقف الخدمة لما التاسك يتشال (stopWithTask=true)،
+       وonDestroy بيتنادى في الحالتين — فمفيش مسارين ومفيش تنضيف ممكن يتخطّى. */
     override fun onDestroy() {
+        runCatching { NodeHolder.handle?.shutdown() }
+        NodeHolder.handle = null
         runCatching { multicastLock?.release() }
+        multicastLock = null
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         super.onDestroy()
     }
 

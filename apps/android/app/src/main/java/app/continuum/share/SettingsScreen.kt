@@ -1,9 +1,11 @@
 package app.continuum.share
 
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,12 +16,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,56 +35,80 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import uniffi.continuum_share_ffi.NodeHandle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import uniffi.continuum_share_ffi.NodeHandle
 
-/* صفحة الإعدادات: كل إعداد سطر واحد — عنوان على جنب وقيمة/مفتاح على الجنب التاني.
-   مفيش أي جملة شرح، ومفيش براند تاني، وأرقام هندية جوه النص العربي. */
+/* الإعدادات: أقسام بعنوانها برّه الكارت، وجوه الكارت صفوف بسطر واحد.
+   كل صف: الاسم يمين، والمفتاح أو القيمة شمال. مفيش جمل شرح.
+   كل عنصر تحكّم واحد من تلاتة: toggle، chip قيمة، أو زر صغير. */
+
+@Composable
+fun Chip(g: Glass, text: String, onClick: (() -> Unit)? = null) {
+    Box(
+        Modifier.clip(RoundedCornerShape(9.dp))
+            .background(Color.White.copy(alpha = if (g.dark) 0.07f else 0.75f))
+            .border(1.dp, Color.White.copy(alpha = if (g.dark) 0.12f else 0.9f), RoundedCornerShape(9.dp))
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+            .padding(horizontal = 9.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text, color = g.ink.copy(alpha = 0.88f), fontSize = 13.sp, maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun ActionButton(g: Glass, text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(10.dp))
+            .background(Color.White.copy(alpha = if (g.dark) 0.10f else 0.85f))
+            .border(1.dp, Color.White.copy(alpha = if (g.dark) 0.20f else 1f), RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        Text(
+            text, color = g.ink.copy(alpha = if (enabled) 0.9f else 0.4f), fontSize = 13.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
 
 @Composable
 fun SettingRow(
-    g: Glass,
-    label: String,
-    value: String? = null,
-    chevron: Boolean = false,
+    g: Glass, label: String, subtitle: String? = null,
     onClick: (() -> Unit)? = null,
     control: (@Composable () -> Unit)? = null
 ) {
     Row(
         Modifier.fillMaxWidth()
-            .then(
-                if (onClick != null) Modifier.clickable { onClick() } else Modifier
-            )
-            .padding(vertical = 12.dp),
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+            .padding(vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            label, color = g.ink, fontSize = 15.sp, fontWeight = FontWeight.Normal,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
-        )
-        if (value != null) {
-            Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
             Text(
-                value, color = g.mute, fontSize = 14.sp, maxLines = 1,
+                label, color = g.ink, fontSize = 15.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (subtitle != null) Text(
+                subtitle, color = g.mute, fontSize = 11.5.sp, maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
         if (control != null) {
             Spacer(Modifier.width(10.dp))
             control()
-        }
-        if (chevron) {
-            Spacer(Modifier.width(8.dp))
-            Text("\\u203A", color = g.mute, fontSize = 16.sp)
         }
     }
 }
@@ -90,7 +117,7 @@ fun SettingRow(
 fun SettingDivider(g: Glass) {
     Box(
         Modifier.fillMaxWidth().height(1.dp)
-            .background(Color.White.copy(alpha = if (g.dark) 0.06f else 0.35f))
+            .background(Color.White.copy(alpha = if (g.dark) 0.06f else 0.4f))
     )
 }
 
@@ -98,12 +125,10 @@ fun SettingDivider(g: Glass) {
 fun SettingSection(g: Glass, title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         Text(
-            title, color = g.mute, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+            title, color = g.mute, fontSize = 12.sp,
             modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
         )
-        GlassCard(g, Modifier.fillMaxWidth(), strong = true) {
-            content()
-        }
+        GlassCard(g, Modifier.fillMaxWidth(), strong = true, enter = false) { content() }
     }
 }
 
@@ -111,70 +136,112 @@ fun SettingSection(g: Glass, title: String, content: @Composable ColumnScope.() 
 fun SettingsTab(
     g: Glass, lang: String, setLang: (String) -> Unit,
     themePref: String, setTheme: (String) -> Unit,
-    node: NodeHandle, alias: String, setAliasUi: (String) -> Unit
+    node: NodeHandle, alias: String, setAliasUi: (String) -> Unit,
+    activeTransfers: Boolean = false,
+    onNodeChanged: () -> Unit = {}
 ) {
     fun t(k: String) = Strings.t(lang, k)
     fun n(v: String) = locNum(v, lang)
     val ctx = LocalContext.current
+    // نسخة الاختبار الجانبية مالهاش دعوة بمحدث الإنتاج
+    val sideBuild = ctx.packageName.endsWith(".dev")
     val scope = rememberCoroutineScope()
 
-    var nameInput by remember(alias) { mutableStateOf(alias) }
     var langMenu by remember { mutableStateOf(false) }
     var showDiag by remember { mutableStateOf(false) }
     var diag by remember { mutableStateOf("") }
+    var shareOk by remember { mutableStateOf(true) }
+    var quickShare by remember { mutableStateOf(false) }
+    var showSupport by remember { mutableStateOf(false) }
+    var pinDigest by remember { mutableStateOf(PinVault.load(ctx)) }
+    var pinDraft by remember { mutableStateOf("") }
+    var pinDialog by remember { mutableStateOf(false) }
+    var port by remember {
+        mutableStateOf(
+            Regex("\"tcpPort\"\\s*:\\s*(\\d+)").find(node.identityJson())?.groupValues?.get(1) ?: "53317"
+        )
+    }
+    var portDialog by remember { mutableStateOf(false) }
+    var portDraft by remember { mutableStateOf(port) }
+    var portMsg by remember { mutableStateOf("") }
 
-    val inboxPath = remember { runCatching { node.inboxPath() }.getOrDefault("") }
-    val acceptLs = remember { runCatching { node.acceptLocalsend() }.getOrDefault(true) }
-    var acceptLsUi by remember { mutableStateOf(acceptLs) }
     val identity = remember { runCatching { prettyJson(node.identityJson()) }.getOrDefault("") }
-    val port = remember { Regex("\"tcpPort\"\\s*:\\s*(\\d+)").find(identity)?.groupValues?.get(1) ?: "53317" }
-    val ips = remember { Regex("\"ips\"\\s*:\\s*\\[([^\\]]*)\\]").find(identity)?.groupValues?.get(1)?.replace("\"", "") ?: "" }
+    val ips = remember {
+        Regex("\"ips\"\\s*:\\s*\\[([^\\]]*)\\]").find(identity)?.groupValues?.get(1)
+            ?.replace("\"", "")?.trim() ?: ""
+    }
+
+    var motion by remember { mutableStateOf(Prefs.motion(ctx)) }
+    // إخفاء الجهاز: بيقرا الحالة من النواة نفسها، والتغيير بيمر على النواة مش على التفضيلات
+    var hideDevice by remember { mutableStateOf(Prefs.hideDevice(ctx)) }
 
     // ---- التحديثات ----
-    var updCur by remember { mutableStateOf("") }
+    var cur by remember { mutableStateOf("") }
     var updMsg by remember { mutableStateOf("") }
-    var updNeutral by remember { mutableStateOf(true) }
-    var updAsset by remember { mutableStateOf("") }
-    var updUrl by remember { mutableStateOf("") }
-    var updRepo by remember { mutableStateOf(UpdPrefs.repo(ctx)) }
-    var updAuto by remember { mutableStateOf(UpdPrefs.auto(ctx)) }
-    var updBusy by remember { mutableStateOf(false) }
-    fun doCheck(silent: Boolean) {
-        if (updBusy) return
-        updBusy = true
-        if (!silent) updMsg = t("checking")
+    var busy by remember { mutableStateOf(false) }
+    var auto by remember { mutableStateOf(UpdPrefs.auto(ctx)) }
+    var repo by remember { mutableStateOf(UpdPrefs.repo(ctx)) }
+
+    fun oneUpdateFlow() {
+        if (busy) return
+        busy = true
+        updMsg = t("checking")
         scope.launch {
-            val r = withContext(Dispatchers.IO) { Updater.check(updRepo, updCur) }
+            val r = withContext(Dispatchers.IO) { Updater.check(repo, cur) }
             when (r) {
-                is Updater.Result.Found -> { updMsg = t("updFound") + " · " + r.tag; updAsset = r.name; updUrl = r.url; updNeutral = false }
-                Updater.Result.None -> { updMsg = t("updNone"); updNeutral = true }
-                Updater.Result.UpToDate -> { updMsg = t("updCurrent"); updNeutral = true }
-                is Updater.Result.Failed -> { updMsg = if (silent) "" else t("updFailed"); updNeutral = true }
+                is Updater.Result.Found -> {
+                    updMsg = t("updFound") + " · " + r.tag
+                    val err = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val f = java.io.File(ctx.cacheDir, "update.apk")
+                            Updater.download(r.url, f)
+                            Updater.install(ctx, f)
+                        }.getOrNull()
+                    }
+                    if (err != null) updMsg = err
+                }
+                Updater.Result.None -> updMsg = t("updNone")
+                Updater.Result.UpToDate -> updMsg = t("updCurrent")
+                is Updater.Result.Failed -> updMsg = t("updFailed")
             }
-            updBusy = false
+            busy = false
         }
     }
+
     LaunchedEffect(Unit) {
-        updCur = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" }.getOrDefault("")
-        if (UpdPrefs.auto(ctx)) doCheck(true)
+        cur = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" }.getOrDefault("")
+        shareOk = runCatching {
+            val i = Intent(Intent.ACTION_SEND).apply { type = "*/*" }
+            ctx.packageManager.queryIntentActivities(i, 0).any { it.activityInfo.packageName == ctx.packageName }
+        }.getOrDefault(false)
+        // الفحص الرسمي من Google Nearby: intent مخصوص لـQuick Share، مش أي معالج مشاركة عام
+        runCatching { node.setHidden(Prefs.hideDevice(ctx)) }
+        hideDevice = runCatching { node.hidden() }.getOrDefault(Prefs.hideDevice(ctx))
+        quickShare = runCatching {
+            val i = Intent("com.google.android.gms.SHARE_NEARBY")
+            ctx.packageManager.queryIntentActivities(
+                i, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY
+            ).isNotEmpty()
+        }.getOrDefault(false)
+        if (UpdPrefs.auto(ctx) && !sideBuild) {
+            val r = withContext(Dispatchers.IO) { Updater.check(repo, cur) }
+            if (r is Updater.Result.Found) updMsg = t("updFound") + " · " + r.tag
+        }
     }
 
-    val locPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
         if (uri != null) {
             runCatching {
                 ctx.contentResolver.takePersistableUriPermission(
                     uri,
-                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
             }
             val path = treeUriToPath(uri)
-            if (path != null && writableDir(path)) {
-                scope.launch {
-                    runCatching { withContext(Dispatchers.IO) { node.setInbox(path) } }
-                }
+            if (path != null && writableDir(path)) scope.launch {
+                runCatching { withContext(Dispatchers.IO) { node.setInbox(path) } }
             }
         }
     }
@@ -187,42 +254,22 @@ fun SettingsTab(
                 SettingRow(
                     g, t("theme"),
                     control = {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             listOf("system" to "themeSystem", "light" to "themeLight", "dark" to "themeDark")
                                 .forEach { (v, key) ->
-                                    val on = themePref == v
-                                    Box(
-                                        Modifier.clip(RoundedCornerShape(10.dp))
-                                            .background(
-                                                if (on) Color.White.copy(alpha = if (g.dark) 0.14f else 0.9f)
-                                                else Color.Transparent
-                                            )
-                                            .border(
-                                                1.dp,
-                                                Color.White.copy(alpha = if (on) (if (g.dark) 0.28f else 1f) else (if (g.dark) 0.08f else 0.5f)),
-                                                RoundedCornerShape(10.dp)
-                                            )
-                                            .clickable { setTheme(v) }
-                                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(
-                                            t(key),
-                                            color = if (on) g.ink else g.mute,
-                                            fontSize = 12.5.sp,
-                                            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal
-                                        )
-                                    }
+                                    if (themePref == v) Chip(g, t(key))
+                                    else Chip(g, t(key), onClick = { setTheme(v) })
                                 }
                         }
                     }
                 )
                 SettingDivider(g)
-                SettingRow(g, t("font"), value = "Inter · Noto Sans Arabic")
+                SettingRow(g, t("font"), control = { Chip(g, "Inter · Noto") })
                 SettingDivider(g)
                 Box {
                     SettingRow(
-                        g, t("language"), value = Strings.names[lang] ?: lang, chevron = true,
-                        onClick = { langMenu = true }
+                        g, t("language"),
+                        control = { Chip(g, Strings.names[lang] ?: lang, onClick = { langMenu = true }) }
                     )
                     DropdownMenu(expanded = langMenu, onDismissRequest = { langMenu = false }) {
                         Strings.langs.forEach { l ->
@@ -233,127 +280,192 @@ fun SettingsTab(
                         }
                     }
                 }
+                SettingDivider(g)
+                SettingRow(
+                    g, t("motion"),
+                    control = {
+                        Switch(checked = motion, onCheckedChange = { v -> motion = v; Prefs.setMotion(ctx, v) })
+                    }
+                )
             }
         }
 
         // ===== استلام =====
         item {
             SettingSection(g, t("receive")) {
-                SettingRow(g, t("downloadLoc"), value = t("downloadFolderFriendly"))
+                SettingRow(g, t("downloadLoc"), control = { Chip(g, t("downloadFolderFriendly")) })
+                SettingDivider(g)
+                SettingRow(g, t("setInbox"), control = { ActionButton(g, t("browse")) { picker.launch(null) } })
+                SettingDivider(g)
+                Box {
+                    SettingRow(
+                        g, t("pin"),
+                        onClick = { pinDialog = true },
+                        control = {
+                            Chip(
+                                g,
+                                if (pinDigest.isNullOrEmpty()) t("off") else "••••"
+                            )
+                        }
+                    )
+                    if (pinDialog) {
+                        AlertDialog(
+                            onDismissRequest = { pinDialog = false },
+                            title = { Text(t("pin")) },
+                            text = {
+                                Column {
+                                    androidx.compose.material3.OutlinedTextField(
+                                        value = pinDraft,
+                                        onValueChange = { v -> pinDraft = v.filter { it.isDigit() }.take(6) },
+                                        singleLine = true,
+                                        label = { Text("PIN") },
+                                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                            keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword
+                                        )
+                                    )
+                                    if (!pinDigest.isNullOrEmpty()) {
+                                        Spacer(Modifier.height(10.dp))
+                                        ActionButton(g, t("remove")) {
+                                            Prefs.setPinVerifier(ctx, null); pinDigest = null
+                                            NodeHolder.handle?.setPinDigest(null); pinDialog = false
+                                        }
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                ActionButton(g, t("save"), pinDraft.length >= 4) {
+                                    val d = pinDigestOf(pinDraft)
+                                    Prefs.setPinVerifier(ctx, d)
+                                    NodeHolder.handle?.setPinDigest(d)
+                                    pinDigest = d
+                                    pinDialog = false
+                                }
+                            },
+                            dismissButton = {
+                                ActionButton(g, t("cancel")) { pinDialog = false }
+                            }
+                        )
+                    }
+                }
+                SettingDivider(g)
                 SettingDivider(g)
                 SettingRow(
-                    g, t("setInbox"), chevron = true,
-                    onClick = { locPicker.launch(null) }
+                    g, t("quickShare"),
+                    onClick = if (quickShare) ({
+                        runCatching {
+                            ctx.startActivity(
+                                Intent("com.google.android.gms.RECEIVE_NEARBY")
+                                    .setType("*/*")
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                        Unit
+                    }) else null,
+                    control = { Chip(g, if (quickShare) t("available") else t("unavailable")) }
                 )
-                SettingDivider(g)
                 SettingRow(
                     g, t("acceptIncoming"),
                     control = {
+                        Chip(
+                            g,
+                            if (shareOk) t("on") else t("off")
+                        )
+                    }
+                )
+            }
+        }
+
+        // ===== أرسل =====
+        item {
+            SettingSection(g, t("sendSection")) {
+                // «المشاركة عبر رابط أولًا» اتشالت: سلوك المشاركة الحالي مقبول زي ما هو،
+                // ومفيش مفتاح بيدّعي وظيفة مش موجودة
+
+                SettingRow(
+                    g, t("hideDevice"),
+                    control = {
                         Switch(
-                            checked = acceptLsUi,
+                            checked = hideDevice,
                             onCheckedChange = { v ->
-                                acceptLsUi = v
-                                Prefs.setAcceptLocalSend(ctx, v)
-                                scope.launch { withContext(Dispatchers.IO) { node.setAcceptLocalsend(v) } }
+                                hideDevice = v
+                                Prefs.setHideDevice(ctx, v)
+                                scope.launch { withContext(Dispatchers.IO) { node.setHidden(v) } }
                             }
                         )
                     }
                 )
-                SettingDivider(g)
-                SettingRow(g, t("pin"), value = t("off"))
             }
         }
 
-        // ===== الجهاز =====
-        item {
-            SettingSection(g, t("device")) {
-                SettingRow(g, t("deviceName"), value = nameInput, chevron = true, onClick = { })
-                SettingDivider(g)
-                SettingRow(g, t("deviceType"), value = t("phone"))
-                SettingDivider(g)
-                SettingRow(g, t("port"), value = n(port))
-                SettingDivider(g)
-                SettingRow(g, t("status"), value = t("running"))
-            }
-        }
-
-        // ===== شبكة =====
+        // ===== شبكة الاتصال =====
         item {
             SettingSection(g, t("network")) {
-                SettingRow(g, t("address"), value = ips.ifBlank { "—" })
+                SettingRow(g, t("connectionType"), control = { Chip(g, "Wi-Fi") })
                 SettingDivider(g)
-                SettingRow(g, t("discoveryTimeout"), value = n("500") + " " + t("ms"))
-            }
-        }
-
-        // ===== التحديثات =====
-        item {
-            SettingSection(g, t("updates")) {
-                SettingRow(g, t("currentVersion"), value = updCur)
-                if (updMsg.isNotEmpty()) {
-                    SettingDivider(g)
+                SettingRow(g, t("userName"), control = { Chip(g, alias) })
+                SettingDivider(g)
+                SettingRow(g, t("deviceType"), control = { Chip(g, t("phone")) })
+                SettingDivider(g)
+                Box {
                     SettingRow(
-                        g, updMsg,
-                        value = null,
-                        control = null
+                        g, t("port"),
+                        onClick = { portDraft = port; portMsg = ""; portDialog = true },
+                        control = { Chip(g, port) }
                     )
-                }
-                SettingDivider(g)
-                SettingRow(
-                    g, t("checkUpdate"),
-                    control = {
-                        Box(
-                            Modifier.clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = if (g.dark) 0.12f else 0.9f))
-                                .border(1.dp, Color.White.copy(alpha = if (g.dark) 0.24f else 1f), RoundedCornerShape(12.dp))
-                                .clickable(enabled = !updBusy) { doCheck(false) }
-                                .padding(horizontal = 14.dp, vertical = 7.dp)
-                        ) {
-                            Text(t("check"), color = g.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                )
-                if (updAsset.isNotEmpty()) {
-                    SettingDivider(g)
-                    SettingRow(
-                        g, updAsset,
-                        control = {
-                            Box(
-                                Modifier.clip(RoundedCornerShape(12.dp))
-                                    .background(Color.White.copy(alpha = if (g.dark) 0.12f else 0.9f))
-                                    .clickable {
-                                        scope.launch {
-                                            updMsg = t("downloading")
-                                            val res = runCatching {
-                                                withContext(Dispatchers.IO) {
-                                                    val f = java.io.File(ctx.cacheDir, "update.apk")
-                                                    Updater.download(updUrl, f)
-                                                    Updater.install(ctx, f)
-                                                }
-                                            }
-                                            val err = res.getOrNull()
-                                            if (err != null) updMsg = err
-                                        }
+                    if (portDialog) {
+                        AlertDialog(
+                            onDismissRequest = { portDialog = false },
+                            title = { Text(t("port")) },
+                            text = {
+                                Column {
+                                    androidx.compose.material3.OutlinedTextField(
+                                        value = portDraft,
+                                        onValueChange = { v -> portDraft = v.filter { it.isDigit() }.take(5) },
+                                        singleLine = true,
+                                        label = { Text(t("port")) },
+                                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                                        )
+                                    )
+                                    if (activeTransfers) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(t("portBusyTransfer"), color = g.mute, fontSize = 12.sp)
                                     }
-                                    .padding(horizontal = 14.dp, vertical = 7.dp)
-                            ) { Text(t("install"), color = g.ink, fontSize = 13.sp) }
-                        }
-                    )
-                }
-                SettingDivider(g)
-                SettingRow(
-                    g, t("autoCheck"),
-                    control = {
-                        Switch(
-                            checked = updAuto,
-                            onCheckedChange = { v ->
-                                updAuto = v; UpdPrefs.setAuto(ctx, v); if (v) doCheck(true)
+                                    if (portMsg.isNotEmpty()) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(portMsg, color = g.mute, fontSize = 12.sp)
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                ActionButton(g, t("save"), !activeTransfers) {
+                                    when (val check = validatePort(portDraft, port.toIntOrNull() ?: 53317)) {
+                                        is PortCheck.Ok -> {
+                                            val r = NodeHolder.applyPort(ctx, check.port, activeTransfers)
+                                            if (r is PortApply.Applied) {
+                                                port = check.port.toString(); portDialog = false
+                                                onNodeChanged()
+                                            } else {
+                                                portMsg = t("portFailed")
+                                            }
+                                        }
+                                        PortCheck.Unchanged -> portDialog = false
+                                        else -> portMsg = t("portInvalid")
+                                    }
+                                }
+                            },
+                            dismissButton = {
+                                ActionButton(g, t("cancel")) { portDialog = false }
                             }
                         )
                     }
-                )
+                }
                 SettingDivider(g)
-                SettingRow(g, t("updSource"), value = Updater.repoOf(updRepo), chevron = true, onClick = { })
+                SettingRow(g, t("status"), control = { Chip(g, t("running")) })
+                SettingDivider(g)
+                SettingRow(g, t("discoveryTimeout"), control = { Chip(g, n("500") + " " + t("ms")) })
+                SettingDivider(g)
+                SettingRow(g, t("address"), control = { Chip(g, ips.ifBlank { "—" }) })
             }
         }
 
@@ -362,12 +474,11 @@ fun SettingsTab(
             SettingSection(g, t("other")) {
                 SettingRow(
                     g, t("diagnostics"),
-                    chevron = true,
-                    onClick = {
-                        showDiag = !showDiag
-                        if (showDiag) scope.launch {
-                            diag = withContext(Dispatchers.IO) {
-                                prettyJson(node.diagnosticsJson())
+                    control = {
+                        ActionButton(g, if (showDiag) t("hide") else t("show")) {
+                            showDiag = !showDiag
+                            if (showDiag) scope.launch {
+                                diag = withContext(Dispatchers.IO) { prettyJson(node.diagnosticsJson()) }
                             }
                         }
                     }
@@ -377,10 +488,86 @@ fun SettingsTab(
                     Text(diag, color = g.mute, fontSize = 11.sp)
                 }
                 SettingDivider(g)
-                SettingRow(g, t("family"), value = "CONTINUUM")
+                SettingRow(
+                    g, t("supportDev"),
+                    control = { ActionButton(g, t("support")) { showSupport = true } }
+                )
+                SettingDivider(g)
+                SettingRow(
+                    g, t("family").substringBefore("·").trim(),
+                    control = {
+                        Image(
+                            painter = painterResource(R.drawable.ic_brand),
+                            contentDescription = null,
+                            modifier = Modifier.size(26.dp).clip(RoundedCornerShape(8.dp))
+                        )
+                    }
+                )
+            }
+        }
+
+        // ===== التحديثات =====
+        item {
+            SettingSection(g, t("updates")) {
+                SettingRow(g, t("currentVersion"), control = { Chip(g, cur) })
+                SettingDivider(g)
+                SettingRow(
+                    g, t("update"),
+                    subtitle = if (updMsg.isNotEmpty()) updMsg else null,
+                    control = { ActionButton(g, if (busy) t("checking") else t("update"), !busy && !sideBuild) { oneUpdateFlow() } }
+                )
+                SettingDivider(g)
+                SettingRow(
+                    g, t("autoCheck"),
+                    control = {
+                        Switch(
+                            checked = auto,
+                            onCheckedChange = { v -> auto = v; UpdPrefs.setAuto(ctx, v) }
+                        )
+                    }
+                )
+                SettingDivider(g)
+                SettingRow(
+                    g, t("developer"),
+                    control = {
+                        ActionButton(g, "GitHub") {
+                            runCatching {
+                                ctx.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(repo)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                    }
+                )
             }
         }
 
         item { Spacer(Modifier.height(6.dp)) }
+    }
+
+    if (showSupport) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showSupport = false }) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color.Black.copy(alpha = 0.94f))
+                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(24.dp))
+                    .padding(12.dp)
+            ) {
+                // البطاقة أصل داخل المشروع، وبتتقري من assets عشان تفضل بنفس بكسلاتها بالظبط
+                val bmp = remember {
+                    runCatching {
+                        ctx.assets.open("support_card.png").use { android.graphics.BitmapFactory.decodeStream(it) }
+                    }.getOrNull()
+                }
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    )
+                }
+            }
+        }
     }
 }

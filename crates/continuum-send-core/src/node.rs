@@ -163,6 +163,10 @@ pub struct Node {
     last_pairing_sas: Mutex<Option<PairingSas>>,
     webdrop: Mutex<Option<WebDropServer>>,
     accept_localsend: AtomicBool,
+    /// رمز PIN لحماية الاستلام (لاستخدام بروتوكول LocalSend)
+    pin: Mutex<Option<String>>,
+    /// إخفاء الجهاز: مش بنعلن وجودنا ولا بنرد على الاستكشاف
+    hidden: AtomicBool,
     shutdown: AtomicBool,
     started: AtomicBool,
 }
@@ -175,6 +179,7 @@ impl Node {
         let store = Store::open(&config.data_dir)?;
         let transfers = TransferStore::open(&config.data_dir, &config.inbox)?;
         let accept_localsend = config.accept_localsend;
+        let pin = config.localsend_pin.clone();
         let mut diagnostics = DiscoveryDiagnostics::new();
         diagnostics.interfaces = list_interfaces().iter().map(|i| i.label()).collect();
         Ok(Arc::new(Self {
@@ -196,6 +201,8 @@ impl Node {
             last_pairing_sas: Mutex::new(None),
             webdrop: Mutex::new(None),
             accept_localsend: AtomicBool::new(accept_localsend),
+            pin: Mutex::new(pin),
+            hidden: AtomicBool::new(false),
             shutdown: AtomicBool::new(false),
             started: AtomicBool::new(false),
         }))
@@ -245,6 +252,25 @@ impl Node {
         if accept {
             let _ = self.announce_all();
         }
+    }
+
+    /// تعيين رمز PIN للاستلام (None = مقفول، وده الافتراضي الآمن). بيتخزن كبصمة.
+    pub fn set_pin(&self, pin: Option<String>) {
+        let digest = pin
+            .map(|p| p.trim().to_string())
+            .filter(|p| !p.is_empty())
+            .map(|p| pin_digest(&p));
+        *self.pin.lock().unwrap() = digest;
+    }
+
+    /// تعيين البصمة جاهزة (التطبيق بيحفظ البصمة بس، مش الرمز).
+    pub fn set_pin_digest(&self, digest: Option<String>) {
+        let clean = digest.map(|d| d.trim().to_lowercase()).filter(|d| !d.is_empty());
+        *self.pin.lock().unwrap() = clean;
+    }
+
+    pub fn pin_digest_value(&self) -> Option<String> {
+        self.pin.lock().unwrap().clone()
     }
 
     pub fn set_pair_code(&self, code: Option<String>) {
@@ -605,7 +631,7 @@ impl Node {
                         },
                         paired,
                     ));
-                    if kind == "announce" || kind == "probe" {
+                    if (kind == "announce" || kind == "probe") && !self.hidden() {
                         if let Ok(response) =
                             Announcement::new(&self.identity, self.tcp_port(), "response")
                         {
@@ -648,7 +674,7 @@ impl Node {
                         SocketAddr::new(source.ip(), device.port.unwrap_or(LOCALSEND_PORT));
                     let announce = device.announce.unwrap_or(true);
                     self.observe_localsend(device.clone(), endpoint, "localsend-multicast");
-                    if announce {
+                    if announce && !self.hidden() {
                         let key = device.fingerprint.to_ascii_lowercase();
                         let now = now_unix();
                         let should_register = {
@@ -787,7 +813,22 @@ impl Node {
         }
     }
 
+    /// إخفاء/إظهار الجهاز على الشبكة. الإخفاء بيوقف الإعلان والردود فورًا.
+    pub fn set_hidden(&self, hidden: bool) {
+        self.hidden.store(hidden, Ordering::SeqCst);
+        if !hidden {
+            let _ = self.announce_all();
+        }
+    }
+
+    pub fn hidden(&self) -> bool {
+        self.hidden.load(Ordering::SeqCst)
+    }
+
     pub fn announce_all(&self) -> Result<()> {
+        if self.hidden() {
+            return Ok(());
+        }
         if let Some(socket) = self.discovery_socket.lock().unwrap().clone() {
             let announcement = Announcement::new(&self.identity, self.tcp_port(), "announce")?;
             let bytes = serde_json::to_vec(&announcement)?;
@@ -2184,10 +2225,11 @@ impl Node {
         request: &HttpRequest,
         peer_addr: SocketAddr,
     ) -> Result<()> {
-        if let Some(pin) = &self.config.localsend_pin {
-            if request.query.get("pin").map(|s| s.as_str()) != Some(pin.as_str()) {
-                return write_http_response(reader.get_mut(), 401, None, b"PIN required");
-            }
+        if !pin_allows(
+            self.pin.lock().unwrap().as_deref(),
+            request.query.get("pin").map(|s| s.as_str()),
+        ) {
+            return write_http_response(reader.get_mut(), 401, None, b"PIN required");
         }
         if !self.accept_localsend() {
             return write_http_response(
@@ -2594,5 +2636,54 @@ impl Node {
         } else {
             Err(format!("LocalSend text prepare-upload returned {}", response.status).into())
         }
+    }
+}
+
+/// قرار بوابة الـPIN: مفيش رمز مضبوط = مفتوح (الافتراضي)، ورمز مضبوط = لازم يطابق بالظبط.
+fn pin_allows(required_hash: Option<&str>, provided: Option<&str>) -> bool {
+    match required_hash {
+        None => true,
+        Some(expected) => provided
+            .map(|value| pin_digest(value) == expected)
+            .unwrap_or(false),
+    }
+}
+
+/// بصمة الـPIN: بنخزّن البصمة مش الرمز نفسه.
+fn pin_digest(pin: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(pin.trim().as_bytes());
+    hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+#[cfg(test)]
+mod pin_tests {
+    use super::pin_allows;
+
+    #[test]
+    fn default_is_open() {
+        assert!(pin_allows(None, None));
+        assert!(pin_allows(None, Some("1234")));
+    }
+
+    #[test]
+    fn set_pin_requires_exact_match() {
+        let stored = super::pin_digest("4821");
+        assert!(!pin_allows(Some(&stored), None));
+        assert!(!pin_allows(Some(&stored), Some("")));
+        assert!(!pin_allows(Some(&stored), Some("1111")));
+        assert!(pin_allows(Some(&stored), Some("4821")));
+    }
+
+    #[test]
+    fn digest_is_stable_and_not_the_pin() {
+        assert_eq!(super::pin_digest("4821"), super::pin_digest(" 4821 "));
+        assert_ne!(super::pin_digest("4821"), "4821");
+        assert_eq!(super::pin_digest("4821").len(), 64);
     }
 }

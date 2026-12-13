@@ -30,6 +30,19 @@ object Prefs {
     fun setAlias(ctx: Context, v: String) = p(ctx).edit().putString("alias", v).apply()
     fun inbox(ctx: Context) = p(ctx).getString("inbox", null)
     fun setInbox(ctx: Context, v: String?) = p(ctx).edit().putString("inbox", v).apply()
+    fun motion(ctx: Context) = p(ctx).getBoolean("motion", true)
+    fun setMotion(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("motion", v).apply()
+    fun hideDevice(ctx: Context) = p(ctx).getBoolean("hideDevice", false)
+    fun setHideDevice(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean("hideDevice", v).apply()
+    /** منفذ الشبكة اللي المستخدم اختاره؛ 0 = الافتراضي (ما بنغيّرش السلوك الافتراضي). */
+    fun port(ctx: Context) = p(ctx).getInt("tcpPort", 0).takeIf { it > 0 }
+    fun setPort(ctx: Context, v: Int?) =
+        p(ctx).edit().putInt("tcpPort", v ?: 0).apply()
+    fun pinVerifier(ctx: Context) = PinVault.load(ctx)
+    fun setPinVerifier(ctx: Context, v: String?) = PinVault.store(ctx, v)
+    /** ترتيب كروت شاشة الإرسال — محفوظ كنص مفصول بفواصل. */
+    fun cardOrder(ctx: Context) = p(ctx).getString("sendCardOrder", null)
+    fun setCardOrder(ctx: Context, v: String) = p(ctx).edit().putString("sendCardOrder", v).apply()
     fun acceptLocalSend(ctx: Context) = p(ctx).getBoolean("acceptLocalSend", true)
     fun setAcceptLocalSend(ctx: Context, v: Boolean) =
         p(ctx).edit().putBoolean("acceptLocalSend", v).apply()
@@ -37,7 +50,6 @@ object Prefs {
 
 object NodeHolder {
     @Volatile var handle: NodeHandle? = null
-        private set
 
     fun defaultInbox(ctx: Context): File {
         val ext = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
@@ -51,9 +63,42 @@ object NodeHolder {
         val alias = Prefs.alias(ctx) ?: "Infinity"
         val inbox = Prefs.inbox(ctx) ?: defaultInbox(ctx).absolutePath
         File(inbox).mkdirs()
-        val h = NodeHandle(dataDir.absolutePath, alias, inbox, Prefs.acceptLocalSend(ctx))
+        val h = NodeHandle(
+            dataDir.absolutePath, alias, inbox, Prefs.acceptLocalSend(ctx),
+            Prefs.port(ctx)?.toUShort()
+        )
+        h.setPinDigest(PinVault.load(ctx))
         handle = h
         return h
+    }
+
+    /**
+     * إعادة تشغيل النواة على منفذ جديد عبر [PortController]، واللي بيتختبر بمسار الإنتاج نفسه.
+     * لو الربط فشل بنرجع للمنفذ القديم ونشغّله تاني، والهاندل الحيّ بيتبدّل معاه.
+     */
+    @Synchronized
+    fun applyPort(ctx: Context, requested: Int?, activeTransfers: Boolean): PortApply {
+        val controller = PortController(
+            currentPort = Prefs.port(ctx),
+            save = { p -> Prefs.setPort(ctx, p) },
+            boot = { port ->
+                runCatching {
+                    handle?.shutdown()
+                    handle = null
+                    NodeHandle(
+                        File(ctx.filesDir, "continuum-share").apply { mkdirs() }.absolutePath,
+                        Prefs.alias(ctx) ?: "Infinity",
+                        Prefs.inbox(ctx) ?: defaultInbox(ctx).absolutePath,
+                        Prefs.acceptLocalSend(ctx),
+                        port?.toUShort()
+                    ).also { h ->
+                        h.setPinDigest(PinVault.load(ctx))
+                        handle = h
+                    }
+                }
+            }
+        )
+        return controller.apply(requested, activeTransfers)
     }
 }
 
@@ -284,3 +329,162 @@ fun prettyJson(json: String): String = try {
     if (json.trimStart().startsWith("[")) JSONArray(json).toString(2)
     else JSONObject(json).toString(2)
 } catch (e: Exception) { json }
+
+/** بصمة SHA-256 للـPIN — بنحفظ البصمة بس، مش الرمز. */
+fun pinDigestOf(pin: String): String =
+    java.security.MessageDigest.getInstance("SHA-256")
+        .digest(pin.trim().toByteArray())
+        .joinToString("") { "%02x".format(it) }
+
+/**
+ * خزنة بصمة الـPIN: مفتاح AES-GCM جوه Android Keystore (مش بيتعمله نسخ احتياطي)،
+ * والبصمة نفسها متشفّرة في التخزين. مفيش بصمة ولا رمز بيتكتبوا في اللوج.
+ */
+object PinVault {
+    private const val ALIAS = "infinity-pin-key"
+    private const val PREF = "receivePinVerifier"
+    private const val GCM = "AES/GCM/NoPadding"
+
+    private fun keyStore() = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+
+    private fun key(): javax.crypto.SecretKey {
+        val ks = keyStore()
+        (ks.getEntry(ALIAS, null) as? java.security.KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        val gen = javax.crypto.KeyGenerator.getInstance("AES", "AndroidKeyStore")
+        gen.init(
+            android.security.keystore.KeyGenParameterSpec.Builder(
+                ALIAS, android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or
+                    android.security.keystore.KeyProperties.PURPOSE_DECRYPT
+            ).setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+        )
+        return gen.generateKey()
+    }
+
+    fun store(ctx: Context, verifier: String?) {
+        val prefs = ctx.getSharedPreferences("infinity", Context.MODE_PRIVATE)
+        if (verifier.isNullOrEmpty()) {
+            prefs.edit().remove(PREF).apply()
+            return
+        }
+        val cipher = javax.crypto.Cipher.getInstance(GCM)
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key())
+        val sealed = cipher.iv + cipher.doFinal(verifier.toByteArray())
+        prefs.edit().putString(PREF, android.util.Base64.encodeToString(sealed, android.util.Base64.NO_WRAP)).apply()
+    }
+
+    fun load(ctx: Context): String? {
+        val stored = ctx.getSharedPreferences("infinity", Context.MODE_PRIVATE).getString(PREF, null) ?: return null
+        return runCatching {
+            val raw = android.util.Base64.decode(stored, android.util.Base64.NO_WRAP)
+            val iv = raw.copyOfRange(0, 12)
+            val body = raw.copyOfRange(12, raw.size)
+            val cipher = javax.crypto.Cipher.getInstance(GCM)
+            cipher.init(javax.crypto.Cipher.DECRYPT_MODE, key(), javax.crypto.spec.GCMParameterSpec(128, iv))
+            String(cipher.doFinal(body))
+        }.getOrNull()
+    }
+}
+
+/**
+ * ترتيب آمن للكروت: بيحترم المحفوظ، وبيتجاهل أي معرّف مش معروف أو مكرر،
+ * وبيرجّع الافتراضي لو مفيش حاجة محفوظة. النتيجة دايمًا فيها كل الكروت مرة واحدة.
+ */
+fun sanitizeCardOrder(stored: List<String>?, valid: List<String>): List<String> {
+    if (stored.isNullOrEmpty()) return valid
+    val kept = stored.filter { it in valid }.distinct()
+    val missing = valid.filter { it !in kept }
+    return kept + missing
+}
+
+fun parseCardOrder(raw: String?): List<String>? =
+    raw?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }
+
+fun encodeCardOrder(order: List<String>): String = order.joinToString(",")
+
+/**
+ * مكان السقوط الحقيقي: بنمشي على حدود الكروت المجاورة المقاسة، مش على ارتفاع الكارت المسحوب.
+ * الكارت بيتحرك خطوة لما يتعدى نص ارتفاع الجار اللي في طريقه، فالأحجام المختلفة بتتصرف صح.
+ */
+fun resolveDropIndex(order: List<String>, heights: Map<String, Int>, id: String, dy: Float): Int {
+    val from = order.indexOf(id)
+    if (from < 0 || dy == 0f) return from
+    var index = from
+    var remaining = dy
+    if (dy > 0f) {
+        while (index + 1 < order.size) {
+            val h = (heights[order[index + 1]] ?: 0).toFloat()
+            if (h <= 0f) break
+            if (remaining < h / 2f) break
+            remaining -= h
+            index++
+        }
+    } else {
+        while (index - 1 >= 0) {
+            val h = (heights[order[index - 1]] ?: 0).toFloat()
+            if (h <= 0f) break
+            if (-remaining < h / 2f) break
+            remaining += h
+            index--
+        }
+    }
+    return index
+}
+
+/**
+ * التحقق من منفذ الشبكة اللي المستخدم بيكتبه: أرقام بس، ومدى آمن (1024..65535)،
+ * ومش نفس المنفذ الحالي. الافتراضي ما بيتغيّرش من نفسه أبدًا.
+ */
+fun validatePort(input: String, current: Int): PortCheck {
+    val text = input.trim()
+    if (text.isEmpty()) return PortCheck.Empty
+    if (text.any { !it.isDigit() }) return PortCheck.NotANumber
+    val value = text.toIntOrNull() ?: return PortCheck.OutOfRange
+    if (value < 1024 || value > 65535) return PortCheck.OutOfRange
+    if (value == current) return PortCheck.Unchanged
+    return PortCheck.Ok(value)
+}
+
+sealed class PortCheck {
+    object Empty : PortCheck()
+    object NotANumber : PortCheck()
+    object OutOfRange : PortCheck()
+    object Unchanged : PortCheck()
+    data class Ok(val port: Int) : PortCheck()
+}
+
+/** نتيجة تطبيق تغيير المنفذ. */
+sealed class PortApply {
+    data class Applied(val port: Int?) : PortApply()
+    data class Reverted(val previous: Int?, val error: String) : PortApply()
+    data class Blocked(val reason: String) : PortApply()
+}
+
+/**
+ * مسار تغيير المنفذ الفعلي، قابل للاختبار بمساره الحقيقي:
+ * 1) لو فيه نقل شغّال → مرفوض من غير أي تغيير.
+ * 2) بنحاول نشغّل المنفذ الجديد. نجح → اتحفظ وخلصنا.
+ * 3) فشل → بنرجّع المنفذ المحفوظ القديم ونشغّله. لو رجع → Reverted،
+ *    ولو حتى القديم فشل → Reverted مع الخطأ، والحالة المحفوظة بترجع للقديم في الحالتين.
+ */
+class PortController(
+    private val currentPort: Int?,
+    private val save: (Int?) -> Unit,
+    private val boot: (Int?) -> Result<Unit>
+) {
+    fun apply(requested: Int?, activeTransfers: Boolean): PortApply {
+        if (activeTransfers) return PortApply.Blocked("transfer-running")
+        val attempt = boot(requested)
+        if (attempt.isSuccess) {
+            save(requested)
+            return PortApply.Applied(requested)
+        }
+        val reason = attempt.exceptionOrNull()?.message ?: "bind-failed"
+        val rolled = boot(currentPort)
+        save(currentPort)
+        if (rolled.isSuccess) return PortApply.Reverted(currentPort, reason)
+        return PortApply.Reverted(currentPort, reason)
+    }
+}

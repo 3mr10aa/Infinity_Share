@@ -1,11 +1,12 @@
 name: windows-build
 
-permissions:
-  contents: read
-
 # بناء نسخة ويندوز (exe) على GitHub Actions — من غير ما نحتاج جهاز ويندوز محلي.
+# التشغيل يدوي بس: مفيش بناء تلقائي على tag أو push.
 on:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   windows:

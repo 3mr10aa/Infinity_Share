@@ -961,13 +961,35 @@ applyLang();
     if(/Mac OS X|Macintosh/i.test(ua))return 'mac';
     return 'any';
   }
-  const PREF={android:[/\.apk$/i],windows:[/\.exe$/i,/\.msi$/i,/win/i,/\.zip$/i],
-              linux:[/\.appimage$/i,/linux/i,/\.deb$/i,/\.tar\.gz$/i,/\.zip$/i],
-              mac:[/\.dmg$/i,/mac/i,/\.zip$/i],any:[/\.zip$/i,/\.tar\.gz$/i]};
+  const PREF={android:[/\.apk$/i],windows:[/\.exe$/i,/\.msi$/i,/win(dows)?[-_.]/i],
+              linux:[/\.appimage$/i,/linux/i,/\.deb$/i,/\.tar\.gz$/i],
+              mac:[/\.dmg$/i,/mac(os)?[-_.]/i],any:[/\.zip$/i,/\.tar\.gz$/i]};
+  /* مطابقة الأصل للمنصة والمعمارية. لو مفيش ملف مطابق، بنرجع null — مفيش رجوع لأول ملف
+     في الإصدار، عشان مستخدم ويندوز/لينكس ما يتحطّش قدامه ملف أندرويد أبداً. */
+  function arch(){
+    const ua=navigator.userAgent||'';
+    if(/x86_64|x64|amd64|Win64|WOW64/i.test(ua))return 'x64';
+    if(/arm64|aarch64/i.test(ua))return 'arm64';
+    if(/Android/i.test(ua))return 'arm64';   // أغلب أجهزة أندرويد الحديثة arm64 ومفيش معمارية في الـUA
+    return 'x64';
+  }
+  function archOf(name){
+    const n=String(name||'');
+    if(/arm64|aarch64/i.test(n))return 'arm64';
+    if(/x64|x86_64|amd64/i.test(n))return 'x64';
+    if(/x86|i386|i686/i.test(n))return 'x86';
+    return null;   // الاسم مش بيحدد معمارية
+  }
   function pickAsset(list){
     const p=platform(),pref=PREF[p]||PREF.any;
-    for(const re of pref){const a=(list||[]).find(x=>re.test(x.name||''));if(a)return a}
-    return (list||[])[0]||null;
+    const items=list||[];
+    const hits=items.filter(x=>pref.some(re=>re.test(x.name||'')));
+    if(!hits.length)return null;
+    const want=arch();
+    const exact=hits.find(x=>archOf(x.name)===want);
+    if(exact)return exact;
+    const neutral=hits.find(x=>archOf(x.name)===null);
+    return neutral||null;   // عمرنا ما بنسلّم حد ملف بمعمارية تانية
   }
   function paint(state,data){
     const badge=V('updBadge'),msg=V('updMsg'),box=V('updAsset');
@@ -1010,7 +1032,11 @@ applyLang();
       const rel=(Array.isArray(list)?list:[]).find(x=>!x.draft&&!x.prerelease);
       if(!rel){paint('noreleases');return}
       const tag=rel.tag_name||rel.name||'';
-      if(newer(tag,appVersion()))paint('found',{tag,asset:pickAsset(rel.assets)});
+      if(newer(tag,appVersion())){
+        const a=pickAsset(rel.assets);
+        if(a)paint('found',{tag,asset:a});
+        else paint('found',{tag,asset:null});   // أحدث إصدار لكن مفيش ملف لهذه المنصة
+      }
       else paint('latest');
       set('upd.at',String(Date.now()));
     }catch(e){paint('offline')}

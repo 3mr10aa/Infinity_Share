@@ -787,6 +787,18 @@ internal open class UniffiVTableCallbackInterfaceProgressListener(
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -811,7 +823,7 @@ internal interface UniffiLib : Library {
     ): Pointer
     fun uniffi_continuum_share_ffi_fn_free_nodehandle(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_continuum_share_ffi_fn_constructor_nodehandle_new(`dataDir`: RustBuffer.ByValue,`alias`: RustBuffer.ByValue,`inboxDir`: RustBuffer.ByValue,`acceptLocalsend`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_continuum_share_ffi_fn_constructor_nodehandle_new(`dataDir`: RustBuffer.ByValue,`alias`: RustBuffer.ByValue,`inboxDir`: RustBuffer.ByValue,`acceptLocalsend`: Byte,`port`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
     fun uniffi_continuum_share_ffi_fn_method_nodehandle_accept_localsend(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
@@ -823,6 +835,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_continuum_share_ffi_fn_method_nodehandle_diagnostics_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_continuum_share_ffi_fn_method_nodehandle_hidden(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     fun uniffi_continuum_share_ffi_fn_method_nodehandle_identity_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_continuum_share_ffi_fn_method_nodehandle_inbox_path(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
@@ -834,6 +848,8 @@ internal interface UniffiLib : Library {
     fun uniffi_continuum_share_ffi_fn_method_nodehandle_pair(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_continuum_share_ffi_fn_method_nodehandle_pairing_sas_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_continuum_share_ffi_fn_method_nodehandle_pin_digest(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_continuum_share_ffi_fn_method_nodehandle_refresh_json(`ptr`: Pointer,`waitMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -853,9 +869,17 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_continuum_share_ffi_fn_method_nodehandle_set_alias(`ptr`: Pointer,`alias`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_continuum_share_ffi_fn_method_nodehandle_set_hidden(`ptr`: Pointer,`hidden`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     fun uniffi_continuum_share_ffi_fn_method_nodehandle_set_inbox(`ptr`: Pointer,`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_continuum_share_ffi_fn_method_nodehandle_set_pair_code(`ptr`: Pointer,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_continuum_share_ffi_fn_method_nodehandle_set_pin(`ptr`: Pointer,`pin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_continuum_share_ffi_fn_method_nodehandle_set_pin_digest(`ptr`: Pointer,`digest`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_continuum_share_ffi_fn_method_nodehandle_shutdown(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_continuum_share_ffi_fn_method_nodehandle_webdrop_start(`ptr`: Pointer,`ttlSecs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -987,6 +1011,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_continuum_share_ffi_checksum_method_nodehandle_diagnostics_json(
     ): Short
+    fun uniffi_continuum_share_ffi_checksum_method_nodehandle_hidden(
+    ): Short
     fun uniffi_continuum_share_ffi_checksum_method_nodehandle_identity_json(
     ): Short
     fun uniffi_continuum_share_ffi_checksum_method_nodehandle_inbox_path(
@@ -998,6 +1024,8 @@ internal interface UniffiLib : Library {
     fun uniffi_continuum_share_ffi_checksum_method_nodehandle_pair(
     ): Short
     fun uniffi_continuum_share_ffi_checksum_method_nodehandle_pairing_sas_json(
+    ): Short
+    fun uniffi_continuum_share_ffi_checksum_method_nodehandle_pin_digest(
     ): Short
     fun uniffi_continuum_share_ffi_checksum_method_nodehandle_refresh_json(
     ): Short
@@ -1017,9 +1045,17 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_continuum_share_ffi_checksum_method_nodehandle_set_alias(
     ): Short
+    fun uniffi_continuum_share_ffi_checksum_method_nodehandle_set_hidden(
+    ): Short
     fun uniffi_continuum_share_ffi_checksum_method_nodehandle_set_inbox(
     ): Short
     fun uniffi_continuum_share_ffi_checksum_method_nodehandle_set_pair_code(
+    ): Short
+    fun uniffi_continuum_share_ffi_checksum_method_nodehandle_set_pin(
+    ): Short
+    fun uniffi_continuum_share_ffi_checksum_method_nodehandle_set_pin_digest(
+    ): Short
+    fun uniffi_continuum_share_ffi_checksum_method_nodehandle_shutdown(
     ): Short
     fun uniffi_continuum_share_ffi_checksum_method_nodehandle_webdrop_start(
     ): Short
@@ -1063,6 +1099,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_continuum_share_ffi_checksum_method_nodehandle_diagnostics_json() != 42576.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_continuum_share_ffi_checksum_method_nodehandle_hidden() != 58086.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_continuum_share_ffi_checksum_method_nodehandle_identity_json() != 57587.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1079,6 +1118,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_continuum_share_ffi_checksum_method_nodehandle_pairing_sas_json() != 5180.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_continuum_share_ffi_checksum_method_nodehandle_pin_digest() != 8037.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_continuum_share_ffi_checksum_method_nodehandle_refresh_json() != 10175.toShort()) {
@@ -1108,10 +1150,22 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_continuum_share_ffi_checksum_method_nodehandle_set_alias() != 8178.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_continuum_share_ffi_checksum_method_nodehandle_set_hidden() != 18826.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_continuum_share_ffi_checksum_method_nodehandle_set_inbox() != 22748.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_continuum_share_ffi_checksum_method_nodehandle_set_pair_code() != 57168.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_continuum_share_ffi_checksum_method_nodehandle_set_pin() != 20331.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_continuum_share_ffi_checksum_method_nodehandle_set_pin_digest() != 49697.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_continuum_share_ffi_checksum_method_nodehandle_shutdown() != 60925.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_continuum_share_ffi_checksum_method_nodehandle_webdrop_start() != 50821.toShort()) {
@@ -1123,7 +1177,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_continuum_share_ffi_checksum_method_nodehandle_webdrop_stop() != 197.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_continuum_share_ffi_checksum_constructor_nodehandle_new() != 53226.toShort()) {
+    if (lib.uniffi_continuum_share_ffi_checksum_constructor_nodehandle_new() != 51924.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_continuum_share_ffi_checksum_method_progresslistener_on_progress() != 41468.toShort()) {
@@ -1476,6 +1530,8 @@ public interface NodeHandleInterface {
     
     fun `diagnosticsJson`(): kotlin.String
     
+    fun `hidden`(): kotlin.Boolean
+    
     fun `identityJson`(): kotlin.String
     
     fun `inboxPath`(): kotlin.String
@@ -1487,6 +1543,8 @@ public interface NodeHandleInterface {
     fun `pair`(`peer`: kotlin.String, `code`: kotlin.String): kotlin.String
     
     fun `pairingSasJson`(): kotlin.String
+    
+    fun `pinDigest`(): kotlin.String?
     
     fun `refreshJson`(`waitMs`: kotlin.ULong): kotlin.String
     
@@ -1509,9 +1567,26 @@ public interface NodeHandleInterface {
     
     fun `setAlias`(`alias`: kotlin.String)
     
+    fun `setHidden`(`hidden`: kotlin.Boolean)
+    
     fun `setInbox`(`path`: kotlin.String)
     
     fun `setPairCode`(`code`: kotlin.String?)
+    
+    /**
+     * رمز PIN لاستلام LocalSend: None/فاضي = مقفول. النواة بتخزنه كبصمة.
+     */
+    fun `setPin`(`pin`: kotlin.String?)
+    
+    /**
+     * تعيين البصمة مباشرة (التطبيق بيحفظ البصمة مش الرمز).
+     */
+    fun `setPinDigest`(`digest`: kotlin.String?)
+    
+    /**
+     * إيقاف النواة: بيوقف الاستقبال والاستكشاف والنقل الجاري.
+     */
+    fun `shutdown`()
     
     fun `webdropStart`(`ttlSecs`: kotlin.ULong): kotlin.String
     
@@ -1539,11 +1614,11 @@ open class NodeHandle: Disposable, AutoCloseable, NodeHandleInterface {
         this.pointer = null
         this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
     }
-    constructor(`dataDir`: kotlin.String, `alias`: kotlin.String, `inboxDir`: kotlin.String, `acceptLocalsend`: kotlin.Boolean) :
+    constructor(`dataDir`: kotlin.String, `alias`: kotlin.String, `inboxDir`: kotlin.String, `acceptLocalsend`: kotlin.Boolean, `port`: kotlin.UShort?) :
         this(
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_continuum_share_ffi_fn_constructor_nodehandle_new(
-        FfiConverterString.lower(`dataDir`),FfiConverterString.lower(`alias`),FfiConverterString.lower(`inboxDir`),FfiConverterBoolean.lower(`acceptLocalsend`),_status)
+        FfiConverterString.lower(`dataDir`),FfiConverterString.lower(`alias`),FfiConverterString.lower(`inboxDir`),FfiConverterBoolean.lower(`acceptLocalsend`),FfiConverterOptionalUShort.lower(`port`),_status)
 }
     )
 
@@ -1671,6 +1746,18 @@ open class NodeHandle: Disposable, AutoCloseable, NodeHandleInterface {
     }
     
 
+    override fun `hidden`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_continuum_share_ffi_fn_method_nodehandle_hidden(
+        it, _status)
+}
+    }
+    )
+    }
+    
+
     override fun `identityJson`(): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -1739,6 +1826,18 @@ open class NodeHandle: Disposable, AutoCloseable, NodeHandleInterface {
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_continuum_share_ffi_fn_method_nodehandle_pairing_sas_json(
+        it, _status)
+}
+    }
+    )
+    }
+    
+
+    override fun `pinDigest`(): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_continuum_share_ffi_fn_method_nodehandle_pin_digest(
         it, _status)
 }
     }
@@ -1862,6 +1961,17 @@ open class NodeHandle: Disposable, AutoCloseable, NodeHandleInterface {
     
     
 
+    override fun `setHidden`(`hidden`: kotlin.Boolean)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_continuum_share_ffi_fn_method_nodehandle_set_hidden(
+        it, FfiConverterBoolean.lower(`hidden`),_status)
+}
+    }
+    
+    
+
     
     @Throws(FfiException::class)override fun `setInbox`(`path`: kotlin.String)
         = 
@@ -1880,6 +1990,48 @@ open class NodeHandle: Disposable, AutoCloseable, NodeHandleInterface {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_continuum_share_ffi_fn_method_nodehandle_set_pair_code(
         it, FfiConverterOptionalString.lower(`code`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * رمز PIN لاستلام LocalSend: None/فاضي = مقفول. النواة بتخزنه كبصمة.
+     */override fun `setPin`(`pin`: kotlin.String?)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_continuum_share_ffi_fn_method_nodehandle_set_pin(
+        it, FfiConverterOptionalString.lower(`pin`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * تعيين البصمة مباشرة (التطبيق بيحفظ البصمة مش الرمز).
+     */override fun `setPinDigest`(`digest`: kotlin.String?)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_continuum_share_ffi_fn_method_nodehandle_set_pin_digest(
+        it, FfiConverterOptionalString.lower(`digest`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * إيقاف النواة: بيوقف الاستقبال والاستكشاف والنقل الجاري.
+     */override fun `shutdown`()
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_continuum_share_ffi_fn_method_nodehandle_shutdown(
+        it, _status)
 }
     }
     

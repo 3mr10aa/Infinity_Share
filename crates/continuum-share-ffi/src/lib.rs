@@ -27,12 +27,18 @@ impl NodeHandle {
         alias: String,
         inbox_dir: String,
         accept_localsend: bool,
+        port: Option<u16>,
     ) -> Result<Arc<Self>, FfiError> {
         let mut config = NodeConfig::new(PathBuf::from(data_dir), alias);
         if !inbox_dir.trim().is_empty() {
             config.inbox = PathBuf::from(inbox_dir);
         }
         config.accept_localsend = accept_localsend;
+        // منفذ المستخدم (اختياري): لو مش مضبوط بنسيب الافتراضي زي ما هو
+        if let Some(p) = port {
+            config.tcp_port = p;
+            config.discovery_tcp_ports = vec![p];
+        }
         let node = Node::open(config).map_err(FfiError::from_box)?;
         node.start().map_err(FfiError::from_box)?;
         Ok(Arc::new(Self { node }))
@@ -48,6 +54,33 @@ impl NodeHandle {
 
     pub fn set_alias(&self, alias: String) -> Result<(), FfiError> {
         self.node.set_alias(&alias).map_err(FfiError::from_box)
+    }
+
+    /// إيقاف النواة: بيوقف الاستقبال والاستكشاف والنقل الجاري.
+    pub fn shutdown(&self) {
+        self.node.shutdown();
+    }
+
+    pub fn set_hidden(&self, hidden: bool) {
+        self.node.set_hidden(hidden);
+    }
+
+    pub fn hidden(&self) -> bool {
+        self.node.hidden()
+    }
+
+    /// رمز PIN لاستلام LocalSend: None/فاضي = مقفول. النواة بتخزنه كبصمة.
+    pub fn set_pin(&self, pin: Option<String>) {
+        self.node.set_pin(pin);
+    }
+
+    /// تعيين البصمة مباشرة (التطبيق بيحفظ البصمة مش الرمز).
+    pub fn set_pin_digest(&self, digest: Option<String>) {
+        self.node.set_pin_digest(digest);
+    }
+
+    pub fn pin_digest(&self) -> Option<String> {
+        self.node.pin_digest_value()
     }
 
     pub fn inbox_path(&self) -> String {

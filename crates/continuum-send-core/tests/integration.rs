@@ -217,3 +217,168 @@ fn folder_send_sas_direct_ip_and_webdrop() {
     a.shutdown();
     b.shutdown();
 }
+
+
+#[test]
+fn hidden_node_stops_announcing() {
+    let dir = std::env::temp_dir().join(format!("continuum-hidden-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let node = test_node(&dir, "hidden-test", None);
+
+    assert!(!node.hidden(), "a fresh node is visible");
+
+    let before = node.diagnostics().multicast_sent;
+    node.announce_all().unwrap();
+    let visible = node.diagnostics().multicast_sent;
+    assert!(visible > before, "a visible node announces");
+
+    node.set_hidden(true);
+    assert!(node.hidden(), "hidden flag is set");
+    node.announce_all().unwrap();
+    assert_eq!(
+        node.diagnostics().multicast_sent,
+        visible,
+        "a hidden node must not announce"
+    );
+
+    node.set_hidden(false);
+    assert!(!node.hidden(), "hidden flag clears");
+    let after_unhide = node.diagnostics().multicast_sent;
+    assert!(
+        after_unhide > visible,
+        "unhiding announces again (set_hidden(false) announces immediately)"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// عميل TLS متسامح مع الشهادة الذاتية — للاختبار المحلي فقط.
+#[derive(Debug)]
+struct AcceptAnyCert;
+
+impl rustls::client::danger::ServerCertVerifier for AcceptAnyCert {
+    fn verify_server_cert(
+        &self,
+        _end_entity: &rustls::pki_types::CertificateDer<'_>,
+        _intermediates: &[rustls::pki_types::CertificateDer<'_>],
+        _server_name: &rustls::pki_types::ServerName<'_>,
+        _ocsp: &[u8],
+        _now: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        Ok(rustls::client::danger::ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        _message: &[u8],
+        _cert: &rustls::pki_types::CertificateDer<'_>,
+        _dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        _message: &[u8],
+        _cert: &rustls::pki_types::CertificateDer<'_>,
+        _dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        vec![
+            rustls::SignatureScheme::RSA_PKCS1_SHA256,
+            rustls::SignatureScheme::ECDSA_NISTP256_SHA256,
+            rustls::SignatureScheme::ED25519,
+            rustls::SignatureScheme::RSA_PSS_SHA256,
+        ]
+    }
+}
+
+fn localsend_http_post(endpoint: SocketAddr, path: &str) -> String {
+    use std::io::{Read, Write};
+    let config = rustls::ClientConfig::builder()
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(AcceptAnyCert))
+        .with_no_client_auth();
+    let name = rustls::pki_types::ServerName::try_from("localhost").unwrap();
+    let mut conn = rustls::ClientConnection::new(Arc::new(config), name).unwrap();
+    let mut tcp = std::net::TcpStream::connect(endpoint).unwrap();
+    let mut tls = rustls::Stream::new(&mut conn, &mut tcp);
+    let body = "{}";
+    let req = format!(
+        "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(), body
+    );
+    tls.write_all(req.as_bytes()).unwrap();
+    tls.flush().unwrap();
+    let mut out = Vec::new();
+    let _ = tls.read_to_end(&mut out);
+    String::from_utf8_lossy(&out).lines().next().unwrap_or_default().to_string()
+}
+
+/// بوابة PIN على مسار استلام LocalSend: مطلوب عند ضبطه، ومفتوحة افتراضيًا، وتتفتح تاني عند الإزالة.
+#[test]
+fn localsend_pin_gate_requires_matching_pin() {
+    let dir = tempfile::tempdir().unwrap();
+    let node = test_node(dir.path(), "PIN", None);
+    let ep = endpoint(&node);
+    let path = "/api/localsend/v2/prepare-upload";
+
+    let open = localsend_http_post(ep, path);
+    assert!(!open.contains("401"), "default (no PIN) must stay open: {open}");
+
+    node.set_pin(Some("4821".to_string()));
+    let missing = localsend_http_post(ep, path);
+    assert!(missing.contains("401"), "missing PIN must be rejected: {missing}");
+    let wrong = localsend_http_post(ep, &format!("{path}?pin=1111"));
+    assert!(wrong.contains("401"), "wrong PIN must be rejected: {wrong}");
+    let right = localsend_http_post(ep, &format!("{path}?pin=4821"));
+    assert!(!right.contains("401"), "matching PIN must pass the gate: {right}");
+
+    node.set_pin(None);
+    let reopened = localsend_http_post(ep, path);
+    assert!(!reopened.contains("401"), "clearing the PIN must reopen the gate: {reopened}");
+}
+
+/// منفذ مخصص: النواة بتحترم المنفذ اللي بيتحدد قبل التشغيل (اللي التطبيق بيمرره).
+#[test]
+fn node_binds_the_requested_port() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = NodeConfig::new(dir.path().to_path_buf(), "PORT");
+    config.bind_addr = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    config.tcp_port = 53987;
+    config.discovery_tcp_ports = vec![53987];
+    let node = Node::open(config).unwrap();
+    node.start().unwrap();
+    assert_eq!(node.tcp_port(), 53987);
+    node.shutdown();
+}
+
+/// منفذ مشغول: التشغيل بيفشل، وبعد ما نرجع للمنفذ القديم النواة بتربط وتشتغل عادي.
+#[test]
+fn occupied_port_fails_and_previous_port_recovers() {
+    use std::net::TcpListener;
+    let dir = tempfile::tempdir().unwrap();
+    let blocker = TcpListener::bind(("127.0.0.1", 53990u16)).unwrap();
+
+    let mut busy = NodeConfig::new(dir.path().to_path_buf(), "BUSY");
+    busy.bind_addr = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    busy.tcp_port = 53990;
+    busy.discovery_tcp_ports = vec![53990];
+    let node = Node::open(busy).unwrap();
+    assert!(node.start().is_err(), "starting on an occupied port must fail");
+    node.shutdown();
+    drop(blocker);
+
+    // الرجوع للمنفذ القديم لازم ينجح
+    let mut back = NodeConfig::new(dir.path().to_path_buf(), "BACK");
+    back.bind_addr = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    back.tcp_port = 53990;
+    back.discovery_tcp_ports = vec![53990];
+    let node2 = Node::open(back).unwrap();
+    node2.start().unwrap();
+    assert_eq!(node2.tcp_port(), 53990);
+    node2.shutdown();
+}

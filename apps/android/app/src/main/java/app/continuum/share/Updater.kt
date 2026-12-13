@@ -44,25 +44,60 @@ object Updater {
         } finally { c.disconnect() }
     }
 
+
+    /** "v0.3.1" -> [0,3,1]. بيرجع null لو مفيش أرقام. */
+    private fun verParts(v: String): List<Int>? {
+        val m = Regex("(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?(?:\\.(\\d+))?").find(v.trim().removePrefix("v").removePrefix("V"))
+            ?: return null
+        return (1..4).map { i -> m.groupValues.getOrNull(i)?.toIntOrNull() ?: 0 }
+    }
+
+    /** مقارنة رقمية مقطع بمقطع، مش نصية: 0.3.10 أكبر من 0.3.9. */
+    private fun verCmp(a: List<Int>, b: List<Int>): Int {
+        val n = maxOf(a.size, b.size)
+        for (i in 0 until n) {
+            val x = a.getOrElse(i) { 0 }
+            val y = b.getOrElse(i) { 0 }
+            if (x != y) return if (x > y) 1 else -1
+        }
+        return 0
+    }
+
     /** قراءة الإصدارات واختيار أصل الـAPK المناسب. */
-    fun check(repoInput: String, current: String): Result = try {
+    fun check(repoInput: String, current: String): Result {
+        return try {
         val repo = repoOf(repoInput)
         val arr = JSONArray(http("https://api.github.com/repos/$repo/releases"))
-        if (arr.length() == 0) Result.None else {
-            val rel = arr.getJSONObject(0)
+        if (arr.length() == 0) return Result.None
+        val cur = verParts(current) ?: listOf(0)
+        var bestVer: List<Int>? = null
+        var bestTag = ""
+        var bestAsset: JSONObject? = null
+        for (i in 0 until arr.length()) {
+            val rel = arr.getJSONObject(i)
+            if (rel.optBoolean("draft", false)) continue
+            if (rel.optBoolean("prerelease", false)) continue
             val tag = rel.optString("tag_name", "")
-            val assets = rel.optJSONArray("assets")
-            var best: JSONObject? = null
-            if (assets != null) for (i in 0 until assets.length()) {
-                val a = assets.getJSONObject(i)
+            val ver = verParts(tag) ?: continue
+            if (verCmp(ver, cur) <= 0) continue          // never offer a downgrade or the same version
+            val assets = rel.optJSONArray("assets") ?: continue
+            var pick: JSONObject? = null
+            for (j in 0 until assets.length()) {
+                val a = assets.getJSONObject(j)
                 val n = a.optString("name", "").lowercase()
-                if (n.endsWith(".apk")) { best = a; if (n.contains("arm64")) break }
+                if (n.endsWith(".apk")) { pick = a; if (n.contains("arm64")) break }
             }
-            val b = best ?: return Result.Failed("مفيش ملف APK في الإصدار " + tag)
-            if (tag.removePrefix("v").trim() == current.trim()) Result.UpToDate
-            else Result.Found(tag, b.optString("browser_download_url"), b.optString("name"), b.optLong("size"))
+            val a = pick ?: continue
+            if (bestVer == null || verCmp(ver, bestVer) > 0) {
+                bestVer = ver
+                bestTag = tag
+                bestAsset = a
+            }
         }
+        val a = bestAsset ?: return Result.UpToDate
+        Result.Found(bestTag, a.optString("browser_download_url"), a.optString("name"), a.optLong("size"))
     } catch (e: Exception) { Result.Failed(e.message ?: "فشل الاتصال") }
+    }
 
     fun download(url: String, dest: File): File {
         val c = URL(url).openConnection() as HttpURLConnection

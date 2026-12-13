@@ -22,8 +22,8 @@ android {
         applicationId = "app.continuum.share"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.1"
+        versionCode = 5
+        versionName = "0.3.2"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     signingConfigs {
@@ -36,9 +36,36 @@ android {
             }
         }
     }
+    signingConfigs {
+        create("dev") {
+            storeFile = file("/tmp/tc/keys/infinity-test.jks")
+            storePassword = "testdevpass"
+            keyAlias = "infinitytest"
+            keyPassword = "testdevpass"
+        }
+    }
+
+    flavorDimensions += "edition"
+    productFlavors {
+        create("prod") {
+            dimension = "edition"
+            // الإصدار الحقيقي: نفس المعرّف ونفس مفتاح الإنتاج
+            signingConfig = signingConfigs.getByName("release")
+        }
+        create("dev") {
+            dimension = "edition"
+            // نسخة تحقق جانبية: معرّف مختلف ومفتاح اختبار مختلف، مش بتلمس 0.3.1
+            applicationId = "app.continuum.share.dev"
+            versionCode = 105
+            versionName = "0.3.2-dev"
+            signingConfig = signingConfigs.getByName("dev")
+            resValue("string", "app_name", "Infinity Dev")
+        }
+    }
+
     buildTypes {
         getByName("release") {
-            signingConfig = signingConfigs.getByName("release")
+            // التوقيع بيتحدد لكل نكهة: prod بمفتاح الإنتاج وdev بمفتاح الاختبار
             isMinifyEnabled = false
         }
     }
@@ -54,6 +81,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")

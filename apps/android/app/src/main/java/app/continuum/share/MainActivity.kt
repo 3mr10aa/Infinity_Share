@@ -9,6 +9,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -38,13 +40,25 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -83,13 +97,64 @@ import java.util.Locale
    Noto Naskh Arabic للعربي)، وده أقرب حاجة متاحة على المنصة. */
 import kotlin.random.Random
 
+/** تمويه حقيقي لما وراء نافذة التطبيق، لو النظام بيدعمه ومفعّل. لو لأ، بنرجع لزجاجنا الداخلي. */
+object RealWindowBlur {
+    // حالة Compose عشان الواجهة تتفاعل لو النظام شغّل/قفل التمويه والنافذة مفتوحة
+    var on by mutableStateOf(false)
+}
+
 class MainActivity : ComponentActivity() {
     private val shared = mutableStateListOf<SharedItem>()
+
+    /** تمويه النظام ورا النافذة: بيشتغل بس لو الـcompositor مفعّله، ومفيش أي التقاط شاشة. */
+    private fun applyWindowBlur(enabled: Boolean) {
+        runCatching {
+            if (enabled) {
+                window.setBackgroundBlurRadius(64)
+                window.setBackgroundDrawable(
+                    android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+                )
+            } else {
+                window.setBackgroundBlurRadius(0)
+                window.setBackgroundDrawable(
+                    android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK)
+                )
+            }
+            RealWindowBlur.on = enabled
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                hide(WindowInsetsCompat.Type.systemBars())
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // edge-to-edge: الخلفية بترسم لحد حواف الشاشة الفيزيائية، والمحتوى بس هو اللي بياخد الـinsets
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        // تمويه محتوى النظام اللي ورا النافذة (أندرويد 12+ وبس لو النظام بيدعمه).
+        // مفيش أي التقاط شاشة ولا صلاحية زيادة: ده compositor بتاع النظام.
+        if (Build.VERSION.SDK_INT >= 31) {
+            runCatching {
+                val wm = getSystemService(android.view.WindowManager::class.java)
+                if (wm != null) {
+                    applyWindowBlur(wm.isCrossWindowBlurEnabled)
+                    // النظام ممكن يغيّر الحالة والنافذة مفتوحة (توفير بطاقة، إعدادات المطوّر)
+                    wm.addCrossWindowBlurEnabledListener { enabled -> applyWindowBlur(enabled) }
+                }
+            }
+        }
+        // fullscreen: الشريطين مخفيين بالكامل، وبيظهروا بس بسحب من الحافة وبيرجعوا يختفوا لوحدهم
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
         if (Build.VERSION.SDK_INT >= 28) {
             window.attributes = window.attributes.apply {
                 layoutInDisplayCutoutMode =
@@ -164,6 +229,8 @@ fun glass(dark: Boolean) = if (dark) Glass(
 /* ---------- الحركة: spring فيزيائي، دخول متتابع، رد فعل لمس، واحترام تقليل الحركة ---------- */
 val LocalMotion = androidx.compose.runtime.staticCompositionLocalOf { true }
 
+val SEND_CARD_IDS = listOf("target", "shared", "compose", "options", "jobs")
+
 class CardSeq { private var n = 0; fun next(): Int { val i = n; n++; return i } }
 val LocalSeq = androidx.compose.runtime.compositionLocalOf { CardSeq() }
 
@@ -179,11 +246,43 @@ fun pressScale(): Pair<MutableInteractionSource, Modifier> {
     return src to Modifier.graphicsLayer { scaleX = sc; scaleY = sc }
 }
 
+
+/** سحب لأي سطح مش زجاجي (زي صف الخانات): بيتبع الإيد وبيرجع مكانه، والترتيب بيتحسب عند السيب. */
+@Composable
+fun Modifier.dragToSlot(onEnd: (Float) -> Unit): Modifier {
+    val motion = LocalMotion.current
+    val off = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    val sc = rememberCoroutineScope()
+    return this
+        .graphicsLayer { translationX = off.value.x; translationY = off.value.y }
+        .pointerInput(Unit) {
+            detectDragGesturesAfterLongPress(
+                onDrag = { change, delta ->
+                    change.consume()
+                    sc.launch {
+                        off.snapTo(
+                            Offset(
+                                (off.value.x + delta.x) * 0.8f,
+                                (off.value.y + delta.y).coerceIn(-1200f, 1200f)
+                            )
+                        )
+                    }
+                },
+                onDragEnd = {
+                    val dy = off.value.y
+                    sc.launch { if (motion) off.animateTo(Offset.Zero, spring(dampingRatio = 0.42f, stiffness = 260f)) else off.snapTo(Offset.Zero) }
+                    onEnd(dy)
+                },
+                onDragCancel = { sc.launch { off.snapTo(Offset.Zero) } }
+            )
+        }
+}
+
 @Composable
 fun enterModifier(index: Int): Modifier {
     val on = LocalMotion.current
     var shown by remember { mutableStateOf(!on) }
-    LaunchedEffect(Unit) { if (on) { delay(30L + index * 46L); shown = true } }
+    LaunchedEffect(Unit) { if (on) { delay(18L + minOf(index, 4) * 22L); shown = true } }
     val a by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = 0.9f, stiffness = 460f), label = "enter-a")
     val ty by animateFloatAsState(if (shown) 0f else 20f, spring(dampingRatio = 0.82f, stiffness = 380f), label = "enter-y")
     return Modifier.graphicsLayer { alpha = a; translationY = ty }
@@ -267,12 +366,13 @@ fun SlotGlyph(kind: String, tint: Color, size: Dp = 20.dp) {
 }
 
 @Composable
-fun GlassCard(g: Glass, modifier: Modifier = Modifier, tint: Color? = null, strong: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+fun GlassCard(g: Glass, modifier: Modifier = Modifier, tint: Color? = null, strong: Boolean = false, enter: Boolean = true, onDragEnd: ((Float) -> Unit)? = null, onMeasured: ((androidx.compose.ui.unit.IntSize) -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(28.dp)
     val seq = LocalSeq.current
     val idx = remember { seq.next() }
     val motion = LocalMotion.current
-    val enter = enterModifier(idx)
+    // الصفوف اللي بتظهر مع السحب لازم تبان فورًا: مفيش أنيميشن دخول لبطاقات الإعدادات
+    val enterMod = if (enter) enterModifier(idx) else Modifier
     val tr = rememberInfiniteTransition(label = "sheen")
     val sweep by tr.animateFloat(
         initialValue = 0f, targetValue = 1f,
@@ -281,9 +381,79 @@ fun GlassCard(g: Glass, modifier: Modifier = Modifier, tint: Color? = null, stro
     )
     val lightPhase = LocalLightPhase.current
     var pos by remember { mutableStateOf(Offset.Zero) }
+    // سطح حيّ: البطاقة بتستجيب للمسة (ضغط خفيف + لمعة) من غير ما تاخد الضغطة من العناصر اللي جواها
+    var touched by remember { mutableStateOf(false) }
+    val pressK by animateFloatAsState(
+        if (touched && motion) 0.995f else 1f,
+        spring(dampingRatio = 0.55f, stiffness = 720f), label = "card-press"
+    )
+    val pressGlow by animateFloatAsState(
+        if (touched && motion) 1f else 0f, tween(130), label = "card-glow"
+    )
+    // البطاقة بتتسحب بالإيد وبترجع تقف مكانها على اللوح لما تسيبها (سحب مرن + سناب)
+    val dragOff = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    val dragScope = rememberCoroutineScope()
+    var dragging by remember { mutableStateOf(false) }
+    val lift by animateFloatAsState(
+        if (dragging) 1.012f else 1f,
+        spring(dampingRatio = 0.6f, stiffness = 420f), label = "card-lift"
+    )
     Box(
-        modifier.then(enter)
-            .onGloballyPositioned { pos = it.positionInWindow() }
+        modifier.then(enterMod)
+            .graphicsLayer {
+                scaleX = pressK * lift; scaleY = pressK * lift
+                translationX = dragOff.value.x
+                translationY = dragOff.value.y
+            }
+            .pointerInput(Unit) {
+                // السحب شغال حتى لو الحركة مقفولة؛ اللي بيتقلل هو الأنيميشن مش القدرة
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { dragging = true },
+                    onDrag = { change, delta ->
+                        change.consume()
+                        // مقاومة خفيفة عند الحدود: البطاقة بتمط قبل ما ترجع
+                        val next = dragOff.value + delta
+                        val limited = Offset(
+                            (next.x * 0.8f).coerceIn(-120f, 120f),
+                            next.y.coerceIn(-1200f, 1200f)
+                        )
+                        dragScope.launch { dragOff.snapTo(limited) }
+                    },
+                    onDragEnd = {
+                        dragging = false
+                        onDragEnd?.invoke(dragOff.value.y)
+                        dragScope.launch {
+                            if (motion) {
+                                dragOff.animateTo(Offset.Zero, spring(dampingRatio = 0.42f, stiffness = 260f))
+                            } else {
+                                dragOff.snapTo(Offset.Zero)
+                            }
+                        }
+                    },
+                    onDragCancel = {
+                        dragging = false
+                        dragScope.launch {
+                            if (motion) {
+                                dragOff.animateTo(Offset.Zero, spring(dampingRatio = 0.6f, stiffness = 300f))
+                            } else {
+                                dragOff.snapTo(Offset.Zero)
+                            }
+                        }
+                    }
+                )
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    touched = true
+                    try {
+                        waitForUpOrCancellation(pass = PointerEventPass.Initial)
+                    } finally {
+                        touched = false
+                    }
+                }
+            }
+            .onGloballyPositioned { co -> pos = co.positionInWindow(); onMeasured?.invoke(co.size) }
             .shadow(22.dp, shape, clip = false,
                 ambientColor = Color.Black.copy(alpha = if (g.dark) 0.45f else 0.10f),
                 spotColor = Color.Black.copy(alpha = if (g.dark) 0.30f else 0.06f))
@@ -349,6 +519,18 @@ fun GlassCard(g: Glass, modifier: Modifier = Modifier, tint: Color? = null, stro
                 )
             )
         }
+        if (pressGlow > 0.01f) {
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.05f * pressGlow),
+                            Color.Transparent
+                        )
+                    )
+                )
+            )
+        }
         Column(Modifier.padding(18.dp), content = content)
     }
 }
@@ -375,7 +557,8 @@ fun LiquidBackdrop(g: Glass, modifier: Modifier = Modifier) {
         val w = size.width
         val h = size.height
         // أسود صافي 100% — الضوء الحيّ بيعيش جوه الألواح بس
-        if (g.dark) drawRect(Color.Black)
+        // لو النظام بيعمل blur حقيقي ورانا، القاعدة تبقى شفافة جزئيًا عشان يبان
+        if (g.dark) drawRect(if (RealWindowBlur.on) Color.Black.copy(alpha = 0.55f) else Color.Black)
         else drawRect(Brush.linearGradient(colors = g.bg, start = Offset(0f, 0f), end = Offset(w * 0.28f, h)))
     }
 }
@@ -442,7 +625,8 @@ fun App(shared: MutableList<SharedItem>) {
                     androidx.compose.runtime.CompositionLocalProvider(LocalMotion provides anim) {
                         Main(
                             g, n, shared, lang, { lang = it; Prefs.setLang(ctx, it) },
-                            themePref, { themePref = it; Prefs.setTheme(ctx, it) }
+                            themePref, { themePref = it; Prefs.setTheme(ctx, it) },
+                            onNodeChanged = { node = NodeHolder.handle }
                         )
                     }
                 }
@@ -456,7 +640,8 @@ fun App(shared: MutableList<SharedItem>) {
 fun Main(
     g: Glass, node: NodeHandle, shared: MutableList<SharedItem>,
     lang: String, setLang: (String) -> Unit,
-    themePref: String, setTheme: (String) -> Unit
+    themePref: String, setTheme: (String) -> Unit,
+    onNodeChanged: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     fun t(key: String) = Strings.t(lang, key)
@@ -553,10 +738,8 @@ fun Main(
 
     Column(
         Modifier.fillMaxSize()
-            .statusBarsPadding()
             .displayCutoutPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 14.dp)
+            .padding(top = 6.dp, bottom = 2.dp, start = 14.dp, end = 14.dp)
     ) {
         // Floating identity header: a layered glass surface shared across all tabs.
         
@@ -588,7 +771,12 @@ fun Main(
                     0 -> SendTab(g, lang, devices, selected, { selectedId = it }, shared, ::sendItems, jobs)
                     1 -> ReceiveTab(g, lang, node)
                     2 -> DevicesTab(g, lang, node, devices, selected, { selectedId = it }, sas, ::refresh) { status = it }
-                    else -> SettingsTab(g, lang, setLang, themePref, setTheme, node, alias) { alias = it }
+                    else -> SettingsTab(
+                        g, lang, setLang, themePref, setTheme, node, alias,
+                        setAliasUi = { alias = it },
+                        activeTransfers = jobs.any { it.status == "running" },
+                        onNodeChanged = onNodeChanged
+                    )
                 }
                 }
             }
@@ -599,8 +787,7 @@ fun Main(
         var navPos by remember { mutableStateOf(Offset.Zero) }
         Box(
             Modifier.fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(bottom = 18.dp, top = 8.dp)
+                .padding(bottom = 22.dp, top = 8.dp)
                 .onGloballyPositioned { navPos = it.positionInWindow() }
                 .shadow(18.dp, RoundedCornerShape(30.dp), clip = false,
                     ambientColor = Color.Black.copy(alpha = 0.35f), spotColor = Color.Black.copy(alpha = 0.25f))
@@ -642,18 +829,36 @@ fun Main(
                 val target = itemW * tab
                 val lensX by animateDpAsState(
                     targetValue = target,
-                    animationSpec = spring(dampingRatio = 0.68f, stiffness = 420f),
+                    animationSpec = spring(dampingRatio = 0.62f, stiffness = 300f),
                     label = "nav-lens-x"
                 )
-                // العدسة: لمعة ناعمة بحواف منكسرة، مش تعبئة لون
+                // العدسة لزجة: تتسحب بالإيد على الشريط، ولما تسيبها تلزق على أقرب تاب
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                val motionOn = LocalMotion.current
+                val itemPx = with(density) { itemW.toPx() }
+                var lensDragPx by remember { mutableStateOf<Float?>(null) }
+                val restPx = with(density) { lensX.toPx() }
+                // قطرة ماء: تتمدد أثناء الحركة وتلمّ نفسها حوالين الأيقونة والاسم
+                val lensW by animateDpAsState(
+                    targetValue = itemW * 0.96f,
+                    animationSpec = spring(dampingRatio = 0.55f, stiffness = 260f),
+                    label = "nav-lens-w"
+                )
+                // العدسة: قطرة صافية — مفيش دايرة منوّرة، شفافية + حافة مضيئة + قوس caustic
                 Box(
-                    Modifier.offset(x = lensX).width(itemW).height(58.dp)
-                        .clip(RoundedCornerShape(24.dp))
+                    Modifier
+                        .offset {
+                            val base = lensDragPx ?: restPx
+                            androidx.compose.ui.unit.IntOffset(base.roundToInt(), 0)
+                        }
+                        .width(lensW).height(58.dp)
+                        .clip(RoundedCornerShape(percent = 50))
                         .background(
-                            Brush.radialGradient(
+                            Brush.verticalGradient(
                                 listOf(
-                                    Color.White.copy(alpha = if (g.dark) 0.20f else 0.95f),
-                                    Color.White.copy(alpha = if (g.dark) 0.07f else 0.55f)
+                                    Color.White.copy(alpha = if (g.dark) 0.055f else 0.55f),
+                                    Color.White.copy(alpha = if (g.dark) 0.012f else 0.30f),
+                                    Color.White.copy(alpha = if (g.dark) 0.040f else 0.45f)
                                 )
                             )
                         )
@@ -661,14 +866,51 @@ fun Main(
                             1.dp,
                             Brush.linearGradient(
                                 listOf(
-                                    Color.White.copy(alpha = if (g.dark) 0.45f else 1f),
-                                    Color.White.copy(alpha = if (g.dark) 0.10f else 0.5f)
+                                    Color.White.copy(alpha = if (g.dark) 0.62f else 1f),
+                                    Color.White.copy(alpha = if (g.dark) 0.06f else 0.35f),
+                                    Color.White.copy(alpha = if (g.dark) 0.30f else 0.75f)
                                 )
                             ),
-                            RoundedCornerShape(24.dp)
+                            RoundedCornerShape(percent = 50)
                         )
-                )
-                Row(Modifier.fillMaxWidth().height(58.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                ) {
+                    // انكسار الضوء تحت القطرة: خط رفيع متلاشي الطرفين
+                    Box(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.62f).height(1.5.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color.Transparent,
+                                        Color.White.copy(alpha = if (g.dark) 0.42f else 0.9f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth().height(58.dp)
+                        .pointerInput(itemPx, navItems.size) {
+                            detectDragGestures(
+                                onDragStart = {
+                                    lensDragPx = (restPx)
+                                },
+                                onDrag = { change, delta ->
+                                    change.consume()
+                                    val maxX = itemPx * (navItems.size - 1)
+                                    lensDragPx = ((lensDragPx ?: restPx) + delta.x).coerceIn(0f, maxX)
+                                },
+                                onDragEnd = {
+                                    val idx = (((lensDragPx ?: restPx) / itemPx).roundToInt())
+                                        .coerceIn(0, navItems.size - 1)
+                                    lensDragPx = null
+                                    tab = idx
+                                },
+                                onDragCancel = { lensDragPx = null }
+                            )
+                        },
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
                     navItems.forEachIndexed { i, (key, icon) ->
                         val on = tab == i
                         val (nSrc, nPress) = pressScale()
@@ -786,9 +1028,28 @@ fun SendTab(
         }
     }
 
+    // ترتيب كروت الشاشة: بيتحفظ، وبيتظبط لو الملف المحفوظ ناقص أو فيه حاجة غريبة
+    val ctxOrder = remember {
+        mutableStateListOf<String>().also {
+            it.addAll(sanitizeCardOrder(parseCardOrder(Prefs.cardOrder(ctx)), SEND_CARD_IDS))
+        }
+    }
+    val cardHeights = remember { mutableStateMapOf<String, Int>() }
+    fun moveCardTo(id: String, dy: Float) {
+        val from = ctxOrder.indexOf(id)
+        if (from < 0) return
+        val to = resolveDropIndex(ctxOrder.toList(), cardHeights.toMap(), id, dy)
+        if (to == from) return
+        ctxOrder.removeAt(from)
+        ctxOrder.add(to, id)
+        Prefs.setCardOrder(ctx, encodeCardOrder(ctxOrder.toList()))
+    }
+
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item {
-            GlassCard(g, Modifier.fillMaxWidth(), strong = true) {
+        ctxOrder.forEach { cardId ->
+            when (cardId) {
+                "target" -> item(key = "target") {
+            GlassCard(g, Modifier.fillMaxWidth(), strong = true, onDragEnd = { dy -> moveCardTo("target", dy) }, onMeasured = { sz -> cardHeights["target"] = sz.height }) {
                 Text(t("sendTo"), color = g.mute, fontSize = 12.5.sp)
                 Spacer(Modifier.height(8.dp))
                 val cur = selected
@@ -856,10 +1117,9 @@ fun SendTab(
                     }
                 }
             }
-        }
-
-        if (shared.isNotEmpty()) item {
-            GlassCard(g, Modifier.fillMaxWidth()) {
+                }
+                "shared" -> if (shared.isNotEmpty()) item(key = "shared") {
+            GlassCard(g, Modifier.fillMaxWidth(), onDragEnd = { dy -> moveCardTo("shared", dy) }, onMeasured = { sz -> cardHeights["shared"] = sz.height }) {
                 Text(t("sharedPending") + " (${shared.size})", color = g.ink, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 shared.forEach { s ->
@@ -892,11 +1152,16 @@ fun SendTab(
                     OutlinedButton(onClick = { shared.clear() }) { Text(t("clear")) }
                 }
             }
-        }
-        item {
+                }
+                "compose" -> item(key = "compose") {
             // أربع خانات محايدة: زجاج + حافة رقيقة، مفيش أي تعبئة لون
             val slots = listOf("images", "files", "clipboard", "text")
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .onGloballyPositioned { cardHeights["compose"] = it.size.height }
+                    .dragToSlot { dy -> moveCardTo("compose", dy) },
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 slots.forEachIndexed { i, key ->
                     val on = slot == i
                     val (sSrc, sPress) = pressScale()
@@ -931,10 +1196,10 @@ fun SendTab(
                     }
                 }
             }
-        }
-        item {
+                }
+                "options" -> item(key = "options") {
             when (slot) {
-                0 -> GlassCard(g, Modifier.fillMaxWidth()) {
+                0 -> GlassCard(g, Modifier.fillMaxWidth(), onDragEnd = { dy -> moveCardTo("options", dy) }, onMeasured = { sz -> cardHeights["options"] = sz.height }) {
                     Button(onClick = { imagePicker.launch("image/*") }, Modifier.fillMaxWidth()) {
                         Text(t("pickImages"))
                     }
@@ -964,7 +1229,7 @@ fun SendTab(
                         }
                     }
                 }
-                1 -> GlassCard(g, Modifier.fillMaxWidth(), g.violet) {
+                1 -> GlassCard(g, Modifier.fillMaxWidth(), g.violet, onDragEnd = { dy -> moveCardTo("options", dy) }, onMeasured = { sz -> cardHeights["options"] = sz.height }) {
                     Button(onClick = { filePicker.launch("*/*") }, Modifier.fillMaxWidth()) {
                         Text(t("pickFiles"))
                     }
@@ -973,7 +1238,7 @@ fun SendTab(
                         Text(t("pickFolder"))
                     }
                 }
-                2 -> GlassCard(g, Modifier.fillMaxWidth(), g.cyan) {
+                2 -> GlassCard(g, Modifier.fillMaxWidth(), g.cyan, onDragEnd = { dy -> moveCardTo("options", dy) }, onMeasured = { sz -> cardHeights["options"] = sz.height }) {
                     Button(onClick = {
                         clipImage = clipboardImageUri(ctx)
                         clipText = if (clipImage == null) clipboardText(ctx) else null
@@ -1011,7 +1276,7 @@ fun SendTab(
                         }
                     }
                 }
-                else -> GlassCard(g, Modifier.fillMaxWidth()) {
+                else -> GlassCard(g, Modifier.fillMaxWidth(), onDragEnd = { dy -> moveCardTo("options", dy) }, onMeasured = { sz -> cardHeights["options"] = sz.height }) {
                     OutlinedTextField(
                         value = text, onValueChange = { text = it },
                         placeholder = { Text(t("writeText")) },
@@ -1032,9 +1297,9 @@ fun SendTab(
                 Spacer(Modifier.height(8.dp))
                 Text(note, color = g.mute, fontSize = 13.sp)
             }
-        }
-        if (jobs.isNotEmpty()) item {
-            GlassCard(g, Modifier.fillMaxWidth()) {
+                }
+                "jobs" -> if (jobs.isNotEmpty()) item(key = "jobs") {
+            GlassCard(g, Modifier.fillMaxWidth(), onDragEnd = { dy -> moveCardTo("jobs", dy) }, onMeasured = { sz -> cardHeights["jobs"] = sz.height }) {
                 Text(t("jobs"), color = g.ink, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 jobs.take(12).forEach { job ->
@@ -1067,6 +1332,8 @@ fun SendTab(
                             Text(job.detail, color = g.mute, fontSize = 12.sp,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
+                }
+            }
                 }
             }
         }
