@@ -139,6 +139,10 @@ class MainActivity : ComponentActivity() {
         // edge-to-edge: الخلفية بترسم لحد حواف الشاشة الفيزيائية، والمحتوى بس هو اللي بياخد الـinsets
         WindowCompat.setDecorFitsSystemWindows(window, false)
         androidx.activity.enableEdgeToEdge()
+        // النافذة نفسها من غير أي خلفية: مفيش لون ولا صورة من عندنا ورا المحتوى
+        window.setBackgroundDrawable(
+            android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+        )
         // تمويه محتوى النظام اللي ورا النافذة (أندرويد 12+ وبس لو النظام بيدعمه).
         // مفيش أي التقاط شاشة ولا صلاحية زيادة: ده compositor بتاع النظام.
         if (Build.VERSION.SDK_INT >= 31) {
@@ -600,10 +604,23 @@ fun App(shared: MutableList<SharedItem>, wallpaperTick: Int = 0) {
             )
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.material3.LocalTextStyle provides
-                    androidx.compose.material3.LocalTextStyle.current.copy(fontFamily = appFont(lang)),
+                    androidx.compose.material3.LocalTextStyle.current.copy(
+                        fontFamily = appFont(lang),
+                        // ظل خفيف تحت النص بدل طبقة تعتيم: النص يفضل مقروء على ورق فاتح
+                        // والزجاج يفضل زجاج. الليلي: ظل أسود، النهاري: هالة بيضا تحت الحبر الغامق.
+                        shadow = if (dark) androidx.compose.ui.graphics.Shadow(
+                            color = Color.Black.copy(alpha = 0.45f),
+                            offset = Offset(0f, 1.5f), blurRadius = 7f
+                        ) else androidx.compose.ui.graphics.Shadow(
+                            color = Color.White.copy(alpha = 0.85f),
+                            offset = Offset(0f, 1.5f), blurRadius = 7f
+                        )
+                    ),
                 LocalLightPhase provides lightPhase
             ) {
-            Box(Modifier.fillMaxSize().background(Brush.linearGradient(g.bg))) {
+            // مفيش خلفية خاصة بالتطبيق: لو النظام بيعمل التمويه ورا النافذة، اللي بيبان
+            // هو ورق الحائط الحقيقي والتطبيق طبقة شفافة فوقه. الجذر نفسه شفاف.
+            Box(Modifier.fillMaxSize()) {
                 LiquidBackdrop(g, wp)
                 val n = node
                 if (n == null) {
