@@ -137,6 +137,8 @@ class MainActivity : ComponentActivity() {
         DiscoveryLoop.start()
         // Quick Share على BLE: مقفول افتراضيًا مع الـtoggle
         QuickShareBle.start(this)
+        // المفضلة: بتتقري من التفضيلات مرة كل دخول عشان النجمة تبان صح
+        Favorites.load(this)
         // ورق الحائط بيتغيّر من بره التطبيق — بنقراه تاني كل مرة نرجع للمقدمة
         wallpaperTick.intValue++
     }
@@ -796,8 +798,8 @@ fun Main(
     }
 
     /** Send staged files/text to the selected device via the real core. */
-    fun sendItems(items: List<SendItem>) {
-        val dev = selected
+    fun sendItems(items: List<SendItem>, to: Device? = null) {
+        val dev = to ?: selected
         if (dev == null || dev.sendTarget == null) { status = t("chooseDevice"); return }
         val target = dev.sendTarget!!
         items.forEach { item ->
@@ -1166,6 +1168,25 @@ fun SendTab(
             it.addAll(sanitizeCardOrder(parseCardOrder(Prefs.cardOrder(ctx)), SEND_CARD_IDS))
         }
     }
+    // تجهيز اللي متجهّز للإرسال (نفس خطوات زرار الإرسال، منسوخة عشان مسار
+    // المفضلة يبقى إضافة خالصة من غير أي تعديل على الزرار الشغال)
+    fun stagedItems(onReady: (List<SendItem>) -> Unit) {
+        val items = shared.toList(); shared.clear()
+        scope.launch {
+            val send = withContext(Dispatchers.IO) {
+                items.map { s ->
+                    when (s) {
+                        is SharedItem.TextItem -> SendItem.Text(s.text)
+                        is SharedItem.UriItem -> SendItem.FileItem(
+                            stageUri(ctx, s.uri),
+                            image = mimeOf(ctx, s.uri).startsWith("image/")
+                        )
+                    }
+                }
+            }
+            onReady(send)
+        }
+    }
     val cardHeights = remember { mutableStateMapOf<String, Int>() }
     fun moveCardTo(id: String, dy: Float) {
         val from = ctxOrder.indexOf(id)
@@ -1194,7 +1215,9 @@ fun SendTab(
                         Text("\u21E7", color = g.mute.copy(alpha = 0.6f), fontSize = 14.sp)
                     }
                 } else {
-                    Box(Modifier.fillMaxWidth()) {
+                    var boxW by remember { mutableStateOf(0) }
+                    var boxH by remember { mutableStateOf(0) }
+                    Box(Modifier.fillMaxWidth().onGloballyPositioned { boxW = it.size.width; boxH = it.size.height }) {
                         val (pSrc, pPress) = pressScale()
                         Row(
                             Modifier.fillMaxWidth().then(pPress).clip(RoundedCornerShape(18.dp))
@@ -1226,29 +1249,22 @@ fun SendTab(
                             }
                             Text("\u25BE", color = g.mute, fontSize = 15.sp)
                         }
-                        DropdownMenu(expanded = peerMenu, onDismissRequest = { peerMenu = false }) {
-                            devices.forEach { d ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Box(Modifier.size(7.dp).clip(CircleShape).background(
-                                                if (d.presence == "online-nearby" || d.presence == "online-remote") g.ok
-                                                else g.mute.copy(alpha = 0.55f)
-                                            ))
-                                            Spacer(Modifier.width(9.dp))
-                                            Column {
-                                                Text(d.alias.ifBlank { d.deviceId.take(8) }, color = g.ink, fontSize = 14.sp)
-                                                Text(presenceText(lang, d), color = g.mute, fontSize = 11.5.sp)
-                                            }
-                                        }
-                                    },
-                                    onClick = { onSelect(d.deviceId); peerMenu = false }
-                                )
-                            }
-                        }
+                        // قائمة الاختيار الزجاجية (بتحل مكان DropdownMenu بتاع Material)
+                        val menuW = if (boxW > 0) with(androidx.compose.ui.platform.LocalDensity.current) { boxW.toDp().value.toInt() } else 280
+                        DevicePickerMenu(
+                            g, lang, devices, cur?.deviceId, peerMenu, menuW, boxH,
+                            onDismiss = { peerMenu = false },
+                            onPick = { d -> onSelect(d.deviceId); peerMenu = false },
+                            onToggleFav = { d -> Favorites.toggle(ctx, d.deviceId) },
+                        )
                     }
                 }
             }
+            FavoritesCard(
+                g, lang, devices,
+                onSend = { d -> onSelect(d.deviceId); stagedItems { items -> sendItems(items, to = d) } },
+                onToggleFav = { d -> Favorites.toggle(ctx, d.deviceId) },
+            )
                 }
                 "shared" -> if (shared.isNotEmpty()) item(key = "shared") {
             GlassCard(g, Modifier.fillMaxWidth(), onDragEnd = { dy -> moveCardTo("shared", dy) }, onMeasured = { sz -> cardHeights["shared"] = sz.height }) {
