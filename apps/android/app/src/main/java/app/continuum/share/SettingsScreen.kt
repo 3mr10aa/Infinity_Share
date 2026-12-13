@@ -186,6 +186,8 @@ fun SettingsTab(
     // إخفاء الجهاز: بيقرا الحالة من النواة نفسها، والتغيير بيمر على النواة مش على التفضيلات
     var hideDevice by remember { mutableStateOf(Prefs.hideDevice(ctx)) }
     var receiveBg by remember { mutableStateOf(Prefs.receiveBg(ctx)) }
+    // Quick Share على BLE — مقفول افتراضيًا؛ المسح بيشتغل برضه لو الصلاحية موجودة
+    var bleQs by remember { mutableStateOf(QuickShareBle.enabled(ctx)) }
 
     // ---- التحديثات ----
     var cur by remember { mutableStateOf("") }
@@ -429,6 +431,26 @@ fun SettingsTab(
                         Switch(
                             checked = receiveBg,
                             onCheckedChange = { v -> receiveBg = v; Prefs.setReceiveBg(ctx, v) }
+                        )
+                    }
+                )
+                SettingDivider(g)
+                SettingRow(
+                    g, t("bleQs"),
+                    subtitle = t("bleQsDesc") +
+                        (if (QuickShareBle.note.isNotEmpty()) " · " + t(QuickShareBle.note) else ""),
+                    control = {
+                        Switch(
+                            checked = bleQs,
+                            onCheckedChange = { v ->
+                                bleQs = v
+                                QuickShareBle.setEnabled(ctx, v)
+                                if (v) (ctx as? android.app.Activity)?.let { act ->
+                                    androidx.core.app.ActivityCompat.requestPermissions(
+                                        act, QuickShareBle.neededPermissions(), 9
+                                    )
+                                }
+                            }
                         )
                     }
                 )
