@@ -137,6 +137,8 @@ class MainActivity : ComponentActivity() {
         DiscoveryLoop.start()
         // Quick Share على BLE: مقفول افتراضيًا مع الـtoggle
         QuickShareBle.start(this)
+        // Wi-Fi Direct: مقفول افتراضيًا، ومابيعملش حاجة قبل ما المستخدم يفعّله
+        WifiDirectLink.start(this, NodeHolder.handle)
         // المفضلة: بتتقري من التفضيلات مرة كل دخول عشان النجمة تبان صح
         Favorites.load(this)
         // سجل التحويلات: بيتحمّل من التخزين عشان يفضل بعد قفل التطبيق
@@ -149,6 +151,7 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         DiscoveryLoop.stop()
         QuickShareBle.stop()
+        WifiDirectLink.stop()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

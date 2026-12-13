@@ -188,6 +188,7 @@ fun SettingsTab(
     var receiveBg by remember { mutableStateOf(Prefs.receiveBg(ctx)) }
     // Quick Share على BLE — مقفول افتراضيًا؛ المسح بيشتغل برضه لو الصلاحية موجودة
     var bleQs by remember { mutableStateOf(QuickShareBle.enabled(ctx)) }
+    var wifiDirect by remember { mutableStateOf(WifiDirectLink.enabled(ctx)) }
 
     // ---- التحديثات ----
     var cur by remember { mutableStateOf("") }
@@ -448,6 +449,26 @@ fun SettingsTab(
                                 if (v) (ctx as? android.app.Activity)?.let { act ->
                                     androidx.core.app.ActivityCompat.requestPermissions(
                                         act, QuickShareBle.neededPermissions(), 9
+                                    )
+                                }
+                            }
+                        )
+                    }
+                )
+                SettingDivider(g)
+                SettingRow(
+                    g, t("wdToggle"),
+                    subtitle = t("wdToggleDesc") +
+                        (if (WifiDirectLink.note.isNotEmpty()) " · " + t(WifiDirectLink.note) else ""),
+                    control = {
+                        Switch(
+                            checked = wifiDirect,
+                            onCheckedChange = { v ->
+                                wifiDirect = v
+                                WifiDirectLink.setEnabled(ctx, v)
+                                if (v) (ctx as? android.app.Activity)?.let { act ->
+                                    androidx.core.app.ActivityCompat.requestPermissions(
+                                        act, WifiDirectLink.neededPermissions(), 10
                                     )
                                 }
                             }

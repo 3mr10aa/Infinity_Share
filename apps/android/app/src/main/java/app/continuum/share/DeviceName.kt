@@ -22,6 +22,12 @@ object DeviceName {
 
     private val rnd = Random.Default
 
+    /** النمط الكامل لاسم الجهاز — مصدر واحد للحقيقة (بيستخدمه فلتر Wi-Fi Direct). */
+    private val PATTERN = Regex("^$PREFIX [$DIGITS][$LETTERS][$DIGITS]$")
+
+    /** هل الاسم ده اسم جهاز من تطبيقنا؟ (`Infinity 4K7`) */
+    fun isValid(name: String): Boolean = PATTERN.matches(name.trim())
+
     /** رقم + حرف + رقم: `4K7`. */
     fun suffix(): String = buildString {
         append(DIGITS[rnd.nextInt(DIGITS.length)])

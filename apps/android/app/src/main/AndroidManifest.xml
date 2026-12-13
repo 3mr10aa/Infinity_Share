@@ -23,6 +23,11 @@
     <uses-permission
         android:name="android.permission.ACCESS_FINE_LOCATION"
         android:maxSdkVersion="32" />
+    <!-- Wi-Fi Direct (تجريبي، مقفول افتراضيًا): البحث عن الأجهزة القريبة على ٣٣+ -->
+    <uses-permission
+        android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-feature android:name="android.hardware.wifi.direct" android:required="false" />
     <!-- الحفظ في Downloads/Infinity: على أندرويد ١٠+ بيتم عن طريق MediaStore
          (مفيش صلاحية)، وقبل كده بنكتب بالـFile فمحتاجين الصلاحية دي. -->
     <uses-permission
