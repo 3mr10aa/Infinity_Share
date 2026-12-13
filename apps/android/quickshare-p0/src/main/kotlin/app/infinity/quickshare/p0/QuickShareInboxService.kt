@@ -121,7 +121,13 @@ public class QuickShareInboxService : Service() {
 
     private suspend fun startStack() {
         val inbox = InfinityInbox.dir(this)
-        val receiver = TcpReceiverServer(scope) { InboxDestinationFactory(inbox) }
+        // التوقيع الحقيقي في :core-protocol: أول معامل scope، والتاني factoryProvider
+        // مسمّى. لامبدا في الآخر كانت بتتحسب logger (آخر معامل) فكان البناء بيفشل.
+        val receiver =
+            TcpReceiverServer(
+                parentScope = scope,
+                factoryProvider = { InboxDestinationFactory(inbox) },
+            )
         val port = receiver.start()
         server = receiver
         val discovery = Discovery(this)
