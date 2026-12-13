@@ -33,12 +33,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /* خلفية التطبيق: بلور لورق حائط الموبايل، نفس إحساس درج التطبيقات وشريط الإشعارات.
-   بنقرا الورق عند الفتح وكل مرة التطبيق يرجع للمقدمة (onResume)، بنصغّره لـ72px،
+   بنقرا الورق عند الفتح وكل مرة التطبيق يرجع للمقدمة (onResume)، بنصغّره لـ64px،
    وبنموّه: RenderEffect على أندرويد 12+، وbox blur على 8..11.
    فوقه طبقة تعتيم لونها وكثافتها بتتحسب من سطوع الورق نفسه، مش رقم ثابت،
    عشان النص يفضل مقروء على ورق فاتح وغامق بنفس الكود. */
 
-private const val WP_W = 72
+private const val WP_W = 64
 
 /** ورق الحائط المموّه + سطوع أفتح منطقة فيه (p90 في sRGB). null معناها النظام مش سامح نقراه. */
 class Wallpaper(val image: ImageBitmap?, val luma: Float)
@@ -51,7 +51,7 @@ fun loadWallpaper(ctx: Context): Wallpaper? = runCatching {
     val h = (src.height.toFloat() * WP_W / src.width.toInt().coerceAtLeast(1)).toInt().coerceAtLeast(1)
     val small = Bitmap.createScaledBitmap(src, WP_W, h, true)
     val luma = p90Luma(small)
-    val ready = if (Build.VERSION.SDK_INT >= 31) small else boxBlur(small, 10)
+    val ready = if (Build.VERSION.SDK_INT >= 31) small else boxBlur(small, 18)
     Wallpaper(ready.asImageBitmap(), luma)
 }.getOrNull()
 
@@ -163,7 +163,7 @@ fun WallpaperBackdrop(g: Glass, wp: Wallpaper?, modifier: Modifier = Modifier) {
         // نافذة التطبيق مش translucent، فلو ماعندناش طبقة اللي بيبان هو أسود،
         // وده بالظبط العيب اللي بنصلحه. الشكل واحد في الحالتين، ومفيش تعتيم.
         if (wp?.image != null) {
-            val px = with(LocalDensity.current) { 84.dp.toPx() }
+            val px = with(LocalDensity.current) { 140.dp.toPx() }
             Image(
                 bitmap = wp.image,
                 contentDescription = null,
