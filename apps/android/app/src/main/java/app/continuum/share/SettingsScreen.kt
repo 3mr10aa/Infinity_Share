@@ -195,6 +195,7 @@ fun SettingsTab(
     var repoDraft by remember { mutableStateOf(repo) }
     var repoDialog by remember { mutableStateOf(false) }
     var updPct by remember { mutableStateOf<Int?>(null) }
+    var locMsg by remember { mutableStateOf("") }
     var aliasDraft by remember { mutableStateOf(alias) }
     var aliasDialog by remember { mutableStateOf(false) }
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -280,9 +281,12 @@ fun SettingsTab(
                 )
             }
             val path = treeUriToPath(uri)
+            // قبل كده: لو المسار مش اتحوّل أو المجلد مش قابل للكتابة، مفيش أي حاجة بتحصل
+            // والزرار بيبان كأنه مابيعملش حاجة. دلوقتي النتيجة بتظهر تحت الصف.
             if (path != null && writableDir(path)) scope.launch {
-                runCatching { withContext(Dispatchers.IO) { node.setInbox(path) } }
-            }
+                val ok = runCatching { withContext(Dispatchers.IO) { node.setInbox(path) } }.isSuccess
+                locMsg = if (ok) t("locChanged") else t("locFailed")
+            } else locMsg = t("locFailed")
         }
     }
 
@@ -336,6 +340,11 @@ fun SettingsTab(
                 SettingRow(g, t("downloadLoc"), control = { Chip(g, t("downloadFolderFriendly")) })
                 SettingDivider(g)
                 SettingRow(g, t("setInbox"), control = { ActionButton(g, t("browse")) { picker.launch(null) } })
+                if (locMsg.isNotEmpty()) {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                        Text(locMsg, color = g.mute, fontSize = 12.sp)
+                    }
+                }
                 SettingDivider(g)
                 Box {
                     SettingRow(
