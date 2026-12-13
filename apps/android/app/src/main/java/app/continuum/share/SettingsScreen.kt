@@ -185,6 +185,7 @@ fun SettingsTab(
     var motion by remember { mutableStateOf(Prefs.motion(ctx)) }
     // إخفاء الجهاز: بيقرا الحالة من النواة نفسها، والتغيير بيمر على النواة مش على التفضيلات
     var hideDevice by remember { mutableStateOf(Prefs.hideDevice(ctx)) }
+    var receiveBg by remember { mutableStateOf(Prefs.receiveBg(ctx)) }
 
     // ---- التحديثات ----
     var cur by remember { mutableStateOf("") }
@@ -418,6 +419,16 @@ fun SettingsTab(
                         Chip(
                             g,
                             if (shareOk) t("on") else t("off")
+                        )
+                    }
+                )
+                SettingDivider(g)
+                SettingRow(
+                    g, t("receiveBg"), subtitle = t("receiveBgDesc"),
+                    control = {
+                        Switch(
+                            checked = receiveBg,
+                            onCheckedChange = { v -> receiveBg = v; Prefs.setReceiveBg(ctx, v) }
                         )
                     }
                 )

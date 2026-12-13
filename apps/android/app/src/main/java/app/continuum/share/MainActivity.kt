@@ -130,6 +130,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // لو النود مات (إغلاق ذاتي أو الخدمة اتقتلت) نرجّعه: الاستقبال يبقى شغال
+        if (NodeHolder.handle == null) TransferService.start(this)
         // ورق الحائط بيتغيّر من بره التطبيق — بنقراه تاني كل مرة نرجع للمقدمة
         wallpaperTick.intValue++
     }
@@ -633,6 +635,16 @@ fun App(shared: MutableList<SharedItem>, wallpaperTick: Int = 0) {
     LaunchedEffect(Unit) {
         try { node = withContext(Dispatchers.IO) { NodeHolder.init(ctx) } }
         catch (e: Exception) { nodeError = e.message ?: "core failed" }
+    }
+    // استقبال الويب: بولينج واحد على مستوى التطبيق (مش جوه تبويب)، والجلسة بتكمّل
+    // لوحدها بعد موت العملية لو المؤقّت ما خلصش.
+    LaunchedEffect(node) {
+        val n = node ?: return@LaunchedEffect
+        WebDropState.resumeIfNeeded(ctx, n)
+        while (true) {
+            runCatching { WebDropState.refresh(ctx, n) }
+            delay(3000)
+        }
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides if (lang == "ar") LayoutDirection.Rtl else LayoutDirection.Ltr) {
@@ -1449,8 +1461,9 @@ fun ReceiveTab(g: Glass, lang: String, node: NodeHandle) {
     val scope = rememberCoroutineScope()
     var files by remember { mutableStateOf<List<File>>(emptyList()) }
     var inboxPath by remember { mutableStateOf("") }
-    var webdrop by remember { mutableStateOf<JSONObject?>(null) }
     var note by remember { mutableStateOf("") }
+    // الحالة بقت على مستوى التطبيق: مش بتضيع لما تبدّل تبويب
+    val webdrop = WebDropState.info
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -1460,8 +1473,6 @@ fun ReceiveTab(g: Glass, lang: String, node: NodeHandle) {
                     File(inboxPath).walkTopDown().filter { it.isFile }
                         .sortedByDescending { it.lastModified() }.take(100).toList()
                 }
-                val st = withContext(Dispatchers.IO) { node.webdropStatusJson() }
-                webdrop = if (st.isBlank() || st == "null") null else JSONObject(st)
             }
             delay(3000)
         }
@@ -1478,8 +1489,7 @@ fun ReceiveTab(g: Glass, lang: String, node: NodeHandle) {
                     Button(onClick = {
                         scope.launch {
                             runCatching {
-                                val info = withContext(Dispatchers.IO) { node.webdropStart(900uL) }
-                                webdrop = JSONObject(info)
+                                WebDropState.start(ctx, node, 900uL)
                             }.onFailure { note = it.message ?: "" }
                         }
                     }, Modifier.fillMaxWidth()) { Text(t("start")) }
@@ -1510,10 +1520,7 @@ fun ReceiveTab(g: Glass, lang: String, node: NodeHandle) {
                     )
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = {
-                        scope.launch {
-                            withContext(Dispatchers.IO) { node.webdropStop() }
-                            webdrop = null
-                        }
+                        scope.launch { WebDropState.stop(ctx, node) }
                     }, Modifier.fillMaxWidth()) { Text(t("stop")) }
                 }
                 if (note.isNotEmpty()) Text(note, color = g.mute, fontSize = 13.sp)

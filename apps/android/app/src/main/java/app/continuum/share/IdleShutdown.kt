@@ -33,6 +33,9 @@ object IdleShutdown {
         armed = false
         val ctx = app
         if (ctx == null || active.get() != 0 || foreground != 0) return@Runnable
+        // الاستقبال شغال في الخلفية؟ مفيش إغلاق ذاتي — الخدمة والنود بيفضلوا شغالين
+        // (بنعيد التسليح كل دقيقة، وده فحص واحد رخيص مش polling).
+        if (Prefs.receiveBg(ctx)) { arm(); return@Runnable }
         // فحص واحد وقت الإغلاق (مش polling): هل فيه استقبال جاري؟
         //  - جلسة WebDrop مفتوحة
         //  - أو ملف بيتكتب في مجلد الاستلام دلوقتي (استقبال LocalSend مالوش إشارة في النواة)

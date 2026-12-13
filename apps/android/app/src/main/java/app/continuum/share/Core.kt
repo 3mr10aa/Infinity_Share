@@ -46,6 +46,14 @@ object Prefs {
     fun acceptLocalSend(ctx: Context) = p(ctx).getBoolean("acceptLocalSend", true)
     fun setAcceptLocalSend(ctx: Context, v: Boolean) =
         p(ctx).edit().putBoolean("acceptLocalSend", v).apply()
+    /** الاستقبال شغال في الخلفية (افتراضيًا مفعّل): بيمنع الإغلاق الذاتي. */
+    fun receiveBg(ctx: Context) = p(ctx).getBoolean("receiveBg", true)
+    fun setReceiveBg(ctx: Context, v: Boolean) =
+        p(ctx).edit().putBoolean("receiveBg", v).apply()
+    /** وقت انتهاء جلسة استقبال الويب (ثواني يونكس) — 0 = مفيش جلسة. */
+    fun webdropExpiresAt(ctx: Context) = p(ctx).getLong("webdropExpiresAt", 0L)
+    fun setWebdropExpiresAt(ctx: Context, v: Long) =
+        p(ctx).edit().putLong("webdropExpiresAt", v).apply()
 }
 
 object NodeHolder {
