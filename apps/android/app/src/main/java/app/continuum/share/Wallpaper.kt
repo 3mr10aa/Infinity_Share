@@ -202,12 +202,14 @@ fun WallpaperBackdrop(g: Glass, wp: Wallpaper?, modifier: Modifier = Modifier) {
     }
 }
 
-/** تينت سطح الزجاج الواحد للتطبيق فوق البلور */
-private const val GLASS_TINT = 0.25f
+/** تينت طبقة الزجاج الأساسية: أسود بشفافية ٦٠٪ (ألفا ٠٫٤٠) — الورق بيفضل باين من وراه */
+private const val GLASS_TINT = 0.40f
 
 /**
  * سطح الزجاج الواحد للتطبيق: طبقة واحدة تحت كل حاجة (مش كروت).
- * ورق حائط مضبب بدرجة أقوى + تينت أبيض ٢٥٪ فوقه + لمعة ضوء من فوق + حافة شعرية علوية.
+ * ده الـbase layer: أول عنصر في جذر التطبيق، وتحته مفيش حاجة — كل المحتوى بيتحط فوقه.
+ * ورق حائط مضبب بدرجة أقوى + تينت أسود ٠٫٤٠ (شفافية ٦٠٪) + لمعة ضوء هادية ٨٪
+ * من فوق + حافة شعرية علوية.
  * لو قراءة الورق فشلت، التينت بيفضل يبان فوق ورق الحائط اللي النظام بيرسمه
  * (البلور مش متاح ساعتها) — ومفيش أي رجوع لخلفية معتمة.
  * البلور بيتحسب مرة واحدة على صورة الورق المصغّرة وقت القراءة، مش كل فريم.
@@ -217,22 +219,19 @@ fun AppGlassLayer(g: Glass, wp: Wallpaper?, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize().clipToBounds()) {
         WallpaperBackdrop(g, wp)
         androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-            // القزاز نفسه: تينت أبيض خفيف فوق البلور
-            drawRect(Color.White.copy(alpha = GLASS_TINT))
-            // لمعة ضوء نازلة من فوق
+            // الزجاج: تينت أسود بشفافية ٦٠٪ — مش طبقة فوق المحتوى، ده أساس كل حاجة
+            drawRect(Color.Black.copy(alpha = GLASS_TINT))
+            // لمعة ضوء هادية من فوق (٨٪)
             drawRect(
                 Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = if (g.dark) 0.10f else 0.20f),
-                        Color.Transparent
-                    ),
+                    listOf(Color.White.copy(alpha = 0.08f), Color.Transparent),
                     startY = 0f,
                     endY = size.height * 0.42f
                 )
             )
             // حافة شعرية علوية
             drawLine(
-                color = Color.White.copy(alpha = if (g.dark) 0.30f else 0.55f),
+                color = Color.White.copy(alpha = if (g.dark) 0.18f else 0.28f),
                 start = Offset(0f, 0f),
                 end = Offset(size.width, 0f),
                 strokeWidth = 1.dp.toPx()
