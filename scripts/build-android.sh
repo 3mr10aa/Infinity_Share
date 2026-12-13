@@ -11,11 +11,18 @@ cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
   -o apps/android/app/src/main/jniLibs \
   build --release -p continuum-share-ffi
 
-# مفيش feature اسمها cli في الحزمة نفسها (دي feature على اعتماد uniffi)، فالبنر بيتبني عادي
+# الـbindgen بيقرا الـmetadata من رموز المكتبة. بروفايل release في Cargo.toml فيه
+# strip = "symbols"، فالرموز بتتشال وبيطلع «no crate metadata» وصفر ملفات.
+# بنبني نسخة debug للمكتبة على الهوست (من غير strip) للـbindings بس — نفس الـmetadata.
+cargo build -p continuum-share-ffi --lib
 cargo run -p continuum-share-ffi --bin uniffi-bindgen -- generate \
-  --library target/release/libcontinuum_share_ffi.so \
+  --library target/debug/libcontinuum_share_ffi.so \
   --language kotlin \
   --out-dir apps/android/app/src/main/java
+
+# فشل صامت ممنوع: لو الملف ما اتولدش، السكربت يقف بدل ما يكمّل بbindings قديمة
+test -s apps/android/app/src/main/java/uniffi/continuum_share_ffi/continuum_share_ffi.kt \
+  || { echo "uniffi bindings not generated" >&2; exit 1; }
 
 cd apps/android
 ./gradlew assembleDebug
