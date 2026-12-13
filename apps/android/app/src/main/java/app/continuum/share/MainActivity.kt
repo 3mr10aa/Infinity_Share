@@ -137,6 +137,8 @@ class MainActivity : ComponentActivity() {
         DiscoveryLoop.start()
         // Quick Share على BLE: مقفول افتراضيًا مع الـtoggle
         QuickShareBle.start(this)
+        // Quick Share على الواي فاي (mDNS): نفس الـtoggle، وبيبان في شيت المشاركة
+        QuickShareMdns.start(this)
         // المفضلة: بتتقري من التفضيلات مرة كل دخول عشان النجمة تبان صح
         Favorites.load(this)
         // سجل التحويلات: بيتحمّل من التخزين عشان يفضل بعد قفل التطبيق
@@ -149,6 +151,8 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         DiscoveryLoop.stop()
         QuickShareBle.stop()
+        // الواي فاي بيسكت في الخلفية إلا لو المستخدم مفعّل الاستقبال في الخلفية
+        QuickShareMdns.setForeground(false)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

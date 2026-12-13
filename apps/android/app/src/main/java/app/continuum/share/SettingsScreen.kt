@@ -438,13 +438,16 @@ fun SettingsTab(
                 SettingRow(
                     g, t("bleQs"),
                     subtitle = t("bleQsDesc") +
-                        (if (QuickShareBle.note.isNotEmpty()) " · " + t(QuickShareBle.note) else ""),
+                        (if (QuickShareBle.note.isNotEmpty()) " · " + t(QuickShareBle.note) else "") +
+                        (if (QuickShareMdns.note.isNotEmpty()) " · " + t(QuickShareMdns.note) else ""),
                     control = {
                         Switch(
                             checked = bleQs,
                             onCheckedChange = { v ->
                                 bleQs = v
                                 QuickShareBle.setEnabled(ctx, v)
+                                // إعلان الواي فاي بيمشي ورا نفس المفتاح
+                                QuickShareMdns.setEnabled(ctx, v)
                                 if (v) (ctx as? android.app.Activity)?.let { act ->
                                     androidx.core.app.ActivityCompat.requestPermissions(
                                         act, QuickShareBle.neededPermissions(), 9

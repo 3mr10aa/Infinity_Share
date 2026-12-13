@@ -316,29 +316,40 @@ object QuickShareBle {
 
     // ------------------------------------------------- معرّفات ثابتة للجهاز
 
-    private fun endpointId(): ByteArray {
-        val c = ctx
-        val stored = c?.let { prefs(it).getString("qsEndpointId", null) }
+    /**
+     * معرّف الـendpoint: ٤ حروف/أرقام، بيتولّد مرة واحدة ويفضل.
+     * mDNS بيعلن نفس المعرّف ده عشان الطرف التاني يربط الإعلانين لجهاز واحد.
+     */
+    fun endpointId(context: Context): ByteArray {
+        val stored = prefs(context).getString("qsEndpointId", null)
         if (stored != null && stored.length == ENDPOINT_ID_LEN) {
             return stored.toByteArray(Charsets.US_ASCII)
         }
         val id = String(CharArray(ENDPOINT_ID_LEN) { ALNUM[random.nextInt(ALNUM.size)] })
-        c?.let { prefs(it).edit().putString("qsEndpointId", id).apply() }
+        prefs(context).edit().putString("qsEndpointId", id).apply()
         return id.toByteArray(Charsets.US_ASCII)
     }
 
-    private fun metadata(): ByteArray {
-        val c = ctx
-        val stored = c?.let { prefs(it).getString("qsMetadata", null) }
+    private fun endpointId(): ByteArray {
+        val c = ctx ?: return String(CharArray(ENDPOINT_ID_LEN) { ALNUM[random.nextInt(ALNUM.size)] })
+            .toByteArray(Charsets.US_ASCII)
+        return endpointId(c)
+    }
+
+    /** نفس الـ١٦ بايت (salt + مفتاح) في البلوتوث وmDNS — هوية واحدة للجهاز. */
+    fun metadata(context: Context): ByteArray {
+        val stored = prefs(context).getString("qsMetadata", null)
         if (stored != null && stored.length == 32) {
             return ByteArray(16) { stored.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
         }
         val bytes = ByteArray(16).also { random.nextBytes(it) }
-        c?.let {
-            val hex = hexOf(bytes)
-            prefs(it).edit().putString("qsMetadata", hex).apply()
-        }
+        prefs(context).edit().putString("qsMetadata", hexOf(bytes)).apply()
         return bytes
+    }
+
+    private fun metadata(): ByteArray {
+        val c = ctx ?: return ByteArray(16).also { random.nextBytes(it) }
+        return metadata(c)
     }
 
     private fun hexOf(bytes: ByteArray) =
