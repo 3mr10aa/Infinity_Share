@@ -1622,11 +1622,13 @@ fun ReceiveTab(g: Glass, lang: String, node: NodeHandle) {
                             )
                         }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = { InboxSaver.open(ctx, f) }) { Text(t("open"), fontSize = 12.sp) }
-                        TextButton(onClick = { InboxSaver.showInFolder(ctx) }) { Text(t("showInFolder"), fontSize = 12.sp) }
-                        TextButton(onClick = { InboxSaver.share(ctx, f) }) { Text(t("share"), fontSize = 12.sp) }
-                    }
+                    // فتح (نص) · عرض في المجلد (أيقونة) · مشاركة (أيقونة)
+                    InboxActionsRow(
+                        g, lang,
+                        onOpen = { InboxSaver.open(ctx, f) },
+                        onFolder = { InboxSaver.showInFolder(ctx) },
+                        onShare = { InboxSaver.share(ctx, f) },
+                    )
                 }
             }
         }
