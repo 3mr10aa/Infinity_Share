@@ -322,9 +322,10 @@ object QuickShareMdns {
     private fun localIpv4(): String? = runCatching {
         val found = mutableListOf<Pair<String, String>>()
         val interfaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching null
-        for (nif in interfaces) {
+        // Collections.list بدل التكرار على Enumeration مباشرة — أوضح وأأمن للقراءة
+        for (nif in java.util.Collections.list(interfaces)) {
             if (!nif.isUp || nif.isLoopback) continue
-            for (addr in nif.inetAddresses) {
+            for (addr in java.util.Collections.list(nif.inetAddresses)) {
                 if (addr is Inet4Address && !addr.isLoopbackAddress && addr.isSiteLocalAddress) {
                     found += nif.name to (addr.hostAddress ?: continue)
                 }

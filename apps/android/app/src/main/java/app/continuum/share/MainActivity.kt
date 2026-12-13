@@ -1143,7 +1143,7 @@ fun DeviceRow(g: Glass, lang: String, d: Device, selected: Boolean, onClick: () 
 fun SendTab(
     g: Glass, lang: String, devices: List<Device>, selected: Device?,
     onSelect: (String) -> Unit, shared: MutableList<SharedItem>,
-    sendItems: (List<SendItem>) -> Unit, jobs: List<Job>
+    sendItems: (List<SendItem>, Device?) -> Unit, jobs: List<Job>
 ) {
     fun t(k: String) = Strings.t(lang, k)
     val ctx = LocalContext.current
@@ -1166,7 +1166,7 @@ fun SendTab(
             val items = withContext(Dispatchers.IO) {
                 uris.map { SendItem.FileItem(stageUri(ctx, it), image = mimeOf(ctx, it).startsWith("image/")) }
             }
-            sendItems(items)
+            sendItems(items, null)
         }
     }
     val folderPicker = rememberLauncherForActivityResult(
@@ -1174,7 +1174,7 @@ fun SendTab(
     ) { uri ->
         if (uri != null) scope.launch {
             val staged = withContext(Dispatchers.IO) { stageTree(ctx, uri) }
-            sendItems(listOf(SendItem.FileItem(staged, folder = true)))
+            sendItems(listOf(SendItem.FileItem(staged, folder = true)), null)
         }
     }
 
@@ -1278,7 +1278,7 @@ fun SendTab(
             }
             FavoritesCard(
                 g, lang, devices,
-                onSend = { d -> onSelect(d.deviceId); stagedItems { items -> sendItems(items, to = d) } },
+                onSend = { d -> onSelect(d.deviceId); stagedItems { items -> sendItems(items, d) } },
                 onToggleFav = { d -> Favorites.toggle(ctx, d.deviceId) },
             )
                 }
@@ -1310,7 +1310,7 @@ fun SendTab(
                                     }
                                 }
                             }
-                            sendItems(send)
+                            sendItems(send, null)
                         }
                     }) { Text(t("sendSelected")) }
                     OutlinedButton(onClick = { shared.clear() }) { Text(t("clear")) }
@@ -1386,7 +1386,7 @@ fun SendTab(
                                 val items = withContext(Dispatchers.IO) {
                                     uris.map { SendItem.FileItem(stageUri(ctx, it), image = true) }
                                 }
-                                sendItems(items)
+                                sendItems(items, null)
                             }
                         }, Modifier.fillMaxWidth()) {
                             Text("${t("sendSelected")} (${pickedImages.size})")
@@ -1422,7 +1422,7 @@ fun SendTab(
                                 val staged = withContext(Dispatchers.IO) { stageUri(ctx, uri) }
                                 sendItems(listOf(SendItem.FileItem(
                                     staged, image = true, clipboardImage = true, mime = mimeOf(ctx, uri)
-                                )))
+                                )), null)
                             }
                         }, Modifier.fillMaxWidth()) { Text(t("send")) }
                     }
@@ -1431,7 +1431,7 @@ fun SendTab(
                         Text(txt, color = g.ink, maxLines = 6, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(onClick = { sendItems(listOf(SendItem.Text(txt, clipboard = true))) }) {
+                            Button(onClick = { sendItems(listOf(SendItem.Text(txt, clipboard = true)), null) }) {
                                 Text(t("send"))
                             }
                             OutlinedButton(onClick = { setClipboard(ctx, txt); note = t("copied") }) {
@@ -1449,7 +1449,7 @@ fun SendTab(
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(onClick = {
-                            if (text.isNotBlank()) { sendItems(listOf(SendItem.Text(text))); text = "" }
+                            if (text.isNotBlank()) { sendItems(listOf(SendItem.Text(text)), null); text = "" }
                         }) { Text(t("send")) }
                         OutlinedButton(onClick = {
                             if (text.isNotBlank()) { setClipboard(ctx, text); note = t("copied") }
