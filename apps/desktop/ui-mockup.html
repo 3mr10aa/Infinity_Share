@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>∞ — Phase 1 UI mockup</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font-family: "Segoe UI", Tahoma, Arial, sans-serif; }
+  body {
+    color: #f4f7f8;
+    background:
+      radial-gradient(900px 600px at 78% 18%, rgba(64, 190, 205, .55), transparent 62%),
+      radial-gradient(760px 560px at 18% 82%, rgba(151, 108, 62, .52), transparent 64%),
+      radial-gradient(620px 460px at 48% 42%, rgba(35, 111, 139, .58), transparent 66%),
+      linear-gradient(135deg, #07151c 0%, #0b2c36 44%, #1d1710 100%);
+    overflow: hidden;
+  }
+  body::before {
+    content: ""; position: fixed; inset: -40px;
+    background:
+      radial-gradient(520px 360px at 70% 30%, rgba(255,255,255,.16), transparent 65%),
+      radial-gradient(420px 320px at 25% 70%, rgba(94, 234, 212, .14), transparent 65%);
+    filter: blur(28px);
+  }
+  .shell { position: relative; height: 100vh; padding: 26px; display: grid; grid-template-columns: 330px 1fr; gap: 22px; direction: ltr; }
+  .glass {
+    background: linear-gradient(145deg, rgba(10, 24, 31, .58), rgba(8, 18, 24, .42));
+    border: 1px solid rgba(255,255,255,.13);
+    box-shadow: 0 24px 70px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.10);
+    backdrop-filter: blur(26px) saturate(145%);
+    -webkit-backdrop-filter: blur(26px) saturate(145%);
+    border-radius: 30px;
+  }
+  .sidebar { padding: 22px; direction: rtl; display: flex; flex-direction: column; }
+  .brand { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+  .brand-name { display: flex; align-items: center; gap: 11px; font-size: 20px; font-weight: 650; letter-spacing: .2px; }
+  .mark { width: 46px; height: 46px; object-fit: contain; filter: drop-shadow(0 0 16px rgba(56,189,248,.35)); }
+  .close { color: rgba(255,255,255,.72); font-size: 20px; }
+  .search {
+    height: 42px; border-radius: 15px; padding: 0 14px; display: flex; align-items: center;
+    color: rgba(255,255,255,.55); background: rgba(255,255,255,.055);
+    border: 1px solid rgba(255,255,255,.08); margin-bottom: 18px; font-size: 14px;
+  }
+  .section-title { display: flex; justify-content: space-between; align-items: center; margin: 6px 2px 12px; }
+  .section-title h2 { margin: 0; font-size: 15px; font-weight: 650; color: rgba(255,255,255,.92); }
+  .refresh {
+    border: 1px solid rgba(165,243,252,.28); color: #cffafe; background: rgba(8,145,178,.20);
+    border-radius: 999px; padding: 7px 13px; font: inherit; font-size: 13px;
+  }
+  .device {
+    display: flex; align-items: center; gap: 12px; padding: 13px 12px; border-radius: 20px;
+    margin-bottom: 9px; background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.065);
+  }
+  .device.selected { background: linear-gradient(135deg, rgba(14,116,144,.34), rgba(255,255,255,.06)); border-color: rgba(103,232,249,.24); }
+  .avatar {
+    width: 42px; height: 42px; border-radius: 15px; display: grid; place-items: center;
+    background: linear-gradient(145deg, rgba(125,211,252,.34), rgba(45,212,191,.16));
+    border: 1px solid rgba(255,255,255,.14); font-size: 19px;
+  }
+  .device-main { flex: 1; min-width: 0; }
+  .device-name { font-size: 15px; font-weight: 620; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .device-state { margin-top: 3px; font-size: 12.5px; color: rgba(255,255,255,.62); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #34d399; box-shadow: 0 0 12px rgba(52,211,153,.85); }
+  .dot.remote { background: #38bdf8; box-shadow: 0 0 12px rgba(56,189,248,.85); }
+  .dot.offline { background: rgba(255,255,255,.34); box-shadow: none; }
+  .sidebar-foot { margin-top: auto; padding-top: 16px; color: rgba(255,255,255,.62); font-size: 13px; display: flex; align-items: center; gap: 8px; }
+  .main { direction: rtl; padding: 28px 30px; display: flex; flex-direction: column; }
+  .main-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 22px; }
+  h1 { margin: 0; font-size: 30px; font-weight: 680; }
+  .subtitle { margin-top: 7px; color: rgba(255,255,255,.66); font-size: 15px; }
+  .path-pill {
+    padding: 9px 14px; border-radius: 999px; font-size: 13px; color: #cffafe;
+    background: rgba(8,145,178,.20); border: 1px solid rgba(103,232,249,.24);
+  }
+  .slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .slot {
+    min-height: 178px; border-radius: 26px; padding: 20px;
+    background: linear-gradient(150deg, rgba(255,255,255,.10), rgba(255,255,255,.035));
+    border: 1px solid rgba(255,255,255,.11);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.10), 0 18px 44px rgba(0,0,0,.20);
+    backdrop-filter: blur(20px) saturate(140%);
+  }
+  .slot.images { background: linear-gradient(150deg, rgba(45,212,191,.20), rgba(255,255,255,.035)); }
+  .slot.files { background: linear-gradient(150deg, rgba(56,189,248,.19), rgba(255,255,255,.035)); }
+  .slot.clipboard { background: linear-gradient(150deg, rgba(167,139,250,.18), rgba(255,255,255,.035)); }
+  .slot.text { background: linear-gradient(150deg, rgba(251,191,36,.15), rgba(255,255,255,.035)); }
+  .slot-icon { font-size: 30px; margin-bottom: 34px; }
+  .slot h3 { margin: 0 0 7px; font-size: 19px; }
+  .slot p { margin: 0; color: rgba(255,255,255,.64); font-size: 13.5px; line-height: 1.65; }
+  .queue {
+    margin-top: 18px; border-radius: 26px; padding: 20px 22px;
+    background: linear-gradient(145deg, rgba(13, 48, 58, .46), rgba(255,255,255,.045));
+    border: 1px solid rgba(255,255,255,.10);
+    backdrop-filter: blur(22px) saturate(145%);
+  }
+  .queue-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+  .queue h2 { margin: 0; font-size: 17px; }
+  .queue-meta { color: rgba(255,255,255,.58); font-size: 12.5px; }
+  .transfer { display: grid; grid-template-columns: 1fr auto; gap: 8px 18px; align-items: center; }
+  .transfer-name { font-size: 15px; font-weight: 600; }
+  .transfer-state { color: #a5f3fc; font-size: 13px; }
+  .bar { grid-column: 1 / -1; height: 8px; border-radius: 999px; background: rgba(255,255,255,.10); overflow: hidden; }
+  .bar > div { width: 68%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #22d3ee, #2dd4bf); box-shadow: 0 0 18px rgba(45,212,191,.55); }
+  .diagnostics {
+    margin-top: auto; padding: 15px 18px; border-radius: 22px; color: rgba(255,255,255,.72);
+    background: rgba(0,0,0,.18); border: 1px solid rgba(255,255,255,.075); font-size: 13.5px; line-height: 1.7;
+  }
+  .diagnostics strong { color: #cffafe; }
+</style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar glass">
+      <div class="brand">
+        <div class="brand-name"><img class="mark" src="../../assets/generated-v2/icon-symbol-128.png" alt="∞"></div>
+        <div class="close">×</div>
+      </div>
+      <div class="search">ابحث عن جهاز…</div>
+      <div class="section-title">
+        <h2>أجهزتي</h2>
+        <button class="refresh">⟳ تحديث</button>
+      </div>
+      <div class="device selected">
+        <div class="avatar">▣</div>
+        <div class="device-main">
+          <div class="device-name">موبايل عمرو</div>
+          <div class="device-state">قريب الآن · نفس شبكة Wi-Fi</div>
+        </div>
+        <span class="dot"></span>
+      </div>
+      <div class="device">
+        <div class="avatar">▤</div>
+        <div class="device-main">
+          <div class="device-name">لابتوب الشغل</div>
+          <div class="device-state">متصل عن بُعد · السحابة</div>
+        </div>
+        <span class="dot remote"></span>
+      </div>
+      <div class="device">
+        <div class="avatar">▦</div>
+        <div class="device-main">
+          <div class="device-name">تابلت الرسم</div>
+          <div class="device-state">غير متصل · آخر ظهور أمس 9:40 م</div>
+        </div>
+        <span class="dot offline"></span>
+      </div>
+      <div class="section-title" style="margin-top:18px"><h2>قريب منك</h2></div>
+      <div class="device">
+        <div class="avatar">◇</div>
+        <div class="device-main">
+          <div class="device-name">جهاز LocalSend</div>
+          <div class="device-state">غير مقترن · إرسال متوافق</div>
+        </div>
+        <span class="dot"></span>
+      </div>
+      <div class="section-title" style="margin-top:18px"><h2>العائلة</h2></div>
+      <div class="device">
+        <img class="avatar" src="../../assets/generated-v2/icon-symbol-64.png" alt="∞">
+        <div class="device-main">
+          <div class="device-name">CONTINUUM</div>
+          <div class="device-state">نفس الهوية · نفس العائلة</div>
+        </div>
+      </div>
+      <div class="search">إضافة بعنوان IP مباشرة…</div>
+      <div class="device-state" style="margin:0 2px 10px">رمز التحقق SAS: 483 920 — قارنه بالرمز على الجهاز الآخر</div>
+      <div class="sidebar-foot"><span class="dot"></span><span>هذا الجهاز · محلي وجاهز</span></div>
+    </aside>
+
+    <main class="main glass">
+      <div class="main-head">
+        <div>
+          <h1>إرسال إلى موبايل عمرو</h1>
+          <div class="subtitle">اختر خانة، أو اسحب وأفلت هنا. الإرسال للأجهزة غير المتصلة يدخل الطابور تلقائياً.</div>
+        </div>
+        <div class="path-pill">المسار: Wi-Fi مباشر · سريع</div>
+      </div>
+
+      <section class="slots">
+        <article class="slot images">
+          <div class="slot-icon">▧</div>
+          <h3>الصور</h3>
+          <p>اختر صوراً أو الصق صورة مباشرة.</p>
+        </article>
+        <article class="slot files">
+          <div class="slot-icon">▤</div>
+          <h3>الملفات</h3>
+          <p>ملفات ومجلدات، مع استكمال بعد القطع.</p>
+        </article>
+        <article class="slot clipboard">
+          <div class="slot-icon">▣</div>
+          <h3>الحافظة</h3>
+          <p>Ctrl+V للإرسال، وCtrl+C لنسخ المستلم.</p>
+        </article>
+        <article class="slot text">
+          <div class="slot-icon">✎</div>
+          <h3>النص</h3>
+          <p>اكتب أو الصق نصاً أو رابطاً.</p>
+        </article>
+      </section>
+
+      <section class="queue">
+        <div class="queue-head">
+          <h2>قائمة الإرسال</h2>
+          <div class="queue-meta">4 مسارات متوازية · تحقق لكل جزء</div>
+        </div>
+        <div class="transfer">
+          <div class="transfer-name">مخطط-الدور-الأرضي.dwg</div>
+          <div class="transfer-state">68٪ · 42 ميجا/ثانية</div>
+          <div class="bar"><div></div></div>
+        </div>
+      </section>
+
+      <section class="queue">
+        <div class="queue-head"><h2>من المتصفح · WebDrop</h2><div class="queue-meta">جلسة مؤقتة برمز · تنتهي تلقائياً</div></div>
+        <div style="display:flex;gap:18px;align-items:center">
+          <div style="width:118px;height:118px;border-radius:20px;background:rgba(255,255,255,.92);display:grid;place-items:center;color:#101418;font-size:44px">▦</div>
+          <div>
+            <div class="transfer-name">امسح الرمز من آيفون أو أي متصفح</div>
+            <div class="device-state">إرسال واستقبال من غير تثبيت — ولا يعمل إلا بتفعيلك، وبرمز سري في الرابط.</div>
+            <p><button class="refresh">إيقاف الجلسة</button></p>
+          </div>
+        </div>
+      </section>
+
+      <div class="diagnostics">
+        <strong>التشخيص:</strong> تم العثور على الجهاز عبر الشبكة المحلية. لو اختفى جهاز، سنوضح السبب هنا بدل قائمة فارغة صامتة.
+      </div>
+    </main>
+  </div>
+</body>
+</html>

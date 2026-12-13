@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>∞</title>
+<script>try{var _th=localStorage.getItem('theme');if(_th!=='light'&&_th!=='dark'&&_th!=='system')_th='dark';document.documentElement.dataset.theme=_th==='system'?(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):_th}catch(e){document.documentElement.dataset.theme='dark'}</script>
+<link rel="icon" href="/icon.png">
+<style>
+:root{
+  --ink:#f2f5fb;--mute:rgba(226,234,248,.62);--faint:rgba(226,234,248,.42);
+  --glass:rgba(16,22,38,.46);--glass3:rgba(255,255,255,.055);
+  --edge:rgba(190,214,255,.16);--edge2:rgba(190,214,255,.10);
+  --teal:#2dd4bf;--cyan:#38bdf8;--violet:#a78bfa;
+  --ok:#34d399;--err:#fb7185;--r:26px;--r2:18px;
+  --shadow:0 24px 60px rgba(2,6,18,.45),inset 0 1px 0 rgba(255,255,255,.09);
+  --bg:#070b16;--field-bg:radial-gradient(1200px 800px at 85% -10%,#16264d 0%,#070b16 55%);
+  --blob1:#0e5f63;--blob2:#3b2a7a;--blob3:#123a6e;--blob4:#5b2450;--blob-op:.55;--veil:rgba(5,8,16,.34);
+  --input:rgba(8,12,24,.42);--input-focus:rgba(8,12,24,.6);--focus-edge:rgba(56,189,248,.55);--option-bg:#101828;
+  --hover:rgba(255,255,255,.1);--soft:rgba(8,12,24,.26);--soft2:rgba(8,12,24,.34);
+  --btn-grad:linear-gradient(120deg,#5eead4,#7dd3fc);--btn-ink:#06121c;--btn-shadow:0 8px 22px rgba(56,189,248,.22);
+  --nav-on:linear-gradient(120deg,rgba(45,212,191,.16),rgba(167,139,250,.16));
+  --tint-teal:rgba(45,212,191,.15);--ink-teal:#5eead4;--tint-violet:rgba(167,139,250,.16);--ink-violet:#c4b5fd;
+  --tint-cyan:rgba(56,189,248,.15);--ink-cyan:#7dd3fc;--tint-pink:rgba(232,121,198,.14);--ink-pink:#f0abfc;
+  --drop-edge:rgba(190,214,255,.28);--drop-edge-h:rgba(190,214,255,.5);
+  --drop-over:rgba(56,189,248,.13);--drop-over-edge:rgba(125,211,252,.75);
+  --kbd-bg:rgba(255,255,255,.09);--tag-bg:rgba(8,12,24,.3);--dot-off:#64748b;--track:rgba(255,255,255,.1);
+  --link:#7dd3fc;--code-bg:rgba(8,12,24,.45);--knob:#e8eefc;
+}
+html[data-theme="light"]{
+  --ink:#17263f;--mute:rgba(40,58,88,.74);--faint:rgba(40,58,88,.54);
+  --glass:rgba(255,255,255,.40);--glass3:rgba(255,255,255,.36);
+  --edge:rgba(96,128,190,.30);--edge2:rgba(96,128,190,.19);
+  --teal:#0d9488;--cyan:#0284c7;--violet:#7c3aed;
+  --ok:#047857;--err:#be123c;
+  --shadow:0 24px 60px rgba(96,118,170,.24),inset 0 1px 0 rgba(255,255,255,.65);
+  --bg:#d9e6f6;--field-bg:radial-gradient(1200px 800px at 85% -10%,#f3e9ff 0%,#d9e6f6 55%);
+  --blob1:#7fe3d4;--blob2:#c4b5fd;--blob3:#93c5fd;--blob4:#f9a8d4;--blob-op:.62;--veil:rgba(255,255,255,.30);
+  --input:rgba(255,255,255,.48);--input-focus:rgba(255,255,255,.68);--focus-edge:rgba(2,132,199,.55);--option-bg:#f4f8ff;
+  --hover:rgba(255,255,255,.55);--soft:rgba(255,255,255,.34);--soft2:rgba(255,255,255,.44);
+  --btn-grad:linear-gradient(120deg,#0d9488,#0284c7);--btn-ink:#ffffff;--btn-shadow:0 8px 22px rgba(2,132,199,.28);
+  --nav-on:linear-gradient(120deg,rgba(13,148,136,.20),rgba(124,58,237,.18));
+  --tint-teal:rgba(13,148,136,.16);--ink-teal:#0f766e;--tint-violet:rgba(124,58,237,.15);--ink-violet:#6d28d9;
+  --tint-cyan:rgba(2,132,199,.15);--ink-cyan:#0369a1;--tint-pink:rgba(219,39,119,.13);--ink-pink:#be185d;
+  --drop-edge:rgba(96,128,190,.38);--drop-edge-h:rgba(70,105,175,.62);
+  --drop-over:rgba(56,189,248,.20);--drop-over-edge:rgba(2,132,199,.7);
+  --kbd-bg:rgba(255,255,255,.55);--tag-bg:rgba(255,255,255,.42);--dot-off:#94a3b8;--track:rgba(100,130,190,.22);
+  --link:#0369a1;--code-bg:rgba(255,255,255,.5);--knob:#ffffff;
+}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);font:15px/1.65 system-ui,-apple-system,"Segoe UI",Tahoma,"Noto Sans Arabic",sans-serif;overflow-x:hidden;background:var(--bg)}
+.field{position:fixed;inset:0;z-index:0;overflow:hidden;background:var(--field-bg)}
+.field i{position:absolute;border-radius:50%;filter:blur(90px);opacity:var(--blob-op)}
+.field i:nth-child(1){width:56vw;height:56vw;inset-inline-start:-14vw;top:-22vw;background:var(--blob1)}
+.field i:nth-child(2){width:48vw;height:48vw;inset-inline-end:-12vw;top:6vh;background:var(--blob2)}
+.field i:nth-child(3){width:42vw;height:42vw;inset-inline-start:22vw;bottom:-24vw;background:var(--blob3)}
+.field i:nth-child(4){width:26vw;height:26vw;inset-inline-end:16vw;bottom:2vh;background:var(--blob4)}
+.field::after{content:"";position:absolute;inset:0;background:var(--veil)}
+.glass{background:var(--glass);-webkit-backdrop-filter:blur(26px) saturate(1.5);backdrop-filter:blur(26px) saturate(1.5);
+  border:1px solid var(--edge2);border-radius:var(--r);box-shadow:var(--shadow)}
+.shell{position:relative;z-index:1;display:grid;grid-template-columns:292px 1fr;gap:18px;max-width:1280px;margin:0 auto;padding:18px;align-items:start}
+aside{position:sticky;top:18px;padding:20px 16px;display:grid;gap:16px}
+.brand{display:flex;align-items:center;gap:12px;padding:2px 6px}
+.brand img{width:52px;height:52px;border-radius:15px;box-shadow:0 10px 26px rgba(56,189,248,.25)}
+.brand .me{min-width:0}.brand b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brand small{color:var(--faint);font-size:11.5px;word-break:break-all;line-height:1.4;display:block}
+nav{display:grid;gap:4px}
+nav button{display:flex;align-items:center;gap:11px;width:100%;text-align:start;background:transparent;border:1px solid transparent;
+  color:var(--mute);border-radius:14px;padding:10px 13px;cursor:pointer;font:inherit;font-weight:600;transition:.18s;box-shadow:none}
+nav button svg{width:19px;height:19px;flex:none;opacity:.85}
+nav button:hover{color:var(--ink);background:var(--glass3);filter:none}
+nav button.on{color:var(--ink);background:var(--nav-on);border-color:var(--edge2)}
+.side-dev{border-top:1px solid var(--edge2);padding-top:13px;display:grid;gap:8px}
+.side-dev .hd{display:flex;align-items:center;justify-content:space-between;padding:0 6px}
+.side-dev .hd b{font-size:12.5px;color:var(--mute)}
+.icon-btn{background:var(--glass3);border:1px solid var(--edge2);color:var(--ink);width:32px;height:32px;border-radius:11px;cursor:pointer;font-size:16px;line-height:1;padding:0;box-shadow:none}
+.icon-btn:hover{background:var(--hover)}.icon-btn.spin{animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.mini-dev{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:13px;background:var(--glass3)}
+.mini-dev .n{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;font-size:13.5px}
+.mini-dev small{color:var(--faint);font-size:11px;white-space:nowrap}
+.side-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 6px 0}
+.local{display:flex;align-items:center;gap:7px;color:var(--mute);font-size:12.5px}
+.local i{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 9px rgba(52,211,153,.9)}
+select,input[type=text],textarea{font:inherit;color:var(--ink);background:var(--input);border:1px solid var(--edge2);
+  border-radius:13px;padding:9px 12px;outline:none;transition:.18s}
+select:focus,input[type=text]:focus,textarea:focus{border-color:var(--focus-edge);background:var(--input-focus)}
+select{cursor:pointer}select option{background:var(--option-bg);color:var(--ink)}
+#lang{padding:6px 9px;border-radius:11px;font-size:13px}
+main{display:grid;gap:18px;min-width:0}
+section{display:grid;gap:18px}
+.hide{display:none!important}
+.panel{padding:22px}.panel h3{margin:0 0 6px;font-size:16.5px}
+.mute{color:var(--mute);font-size:13px}
+.row{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+button{font:inherit;font-weight:650;color:var(--btn-ink);background:var(--btn-grad);border:0;
+  border-radius:13px;padding:9px 17px;cursor:pointer;transition:.18s;box-shadow:var(--btn-shadow)}
+button:hover{filter:brightness(1.07)}button:disabled{opacity:.45;cursor:default;box-shadow:none}
+button.sec{background:var(--glass3);color:var(--ink);border:1px solid var(--edge2);box-shadow:none}
+button.sec:hover{background:var(--hover);filter:none}
+.to-bar{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:16px 20px}
+.to-bar label{color:var(--mute);font-weight:650}
+.to-bar select{flex:1;min-width:200px;font-size:15px;padding:11px 14px;border-radius:15px}
+.slots{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.slot{padding:20px;display:grid;gap:12px;align-content:start;position:relative;overflow:hidden}
+.slot::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.5}
+.slot.images::before{background:radial-gradient(420px 220px at 88% -30%,rgba(45,212,191,.30),transparent 65%)}
+.slot.files::before{background:radial-gradient(420px 220px at 88% -30%,rgba(167,139,250,.32),transparent 65%)}
+.slot.clip::before{background:radial-gradient(420px 220px at 88% -30%,rgba(56,189,248,.30),transparent 65%)}
+.slot.text::before{background:radial-gradient(420px 220px at 88% -30%,rgba(232,121,198,.26),transparent 65%)}
+.slot>*{position:relative}
+.slot .hd{display:flex;align-items:center;gap:11px}
+.slot .ic{width:40px;height:40px;border-radius:13px;display:grid;place-items:center;flex:none;border:1px solid var(--edge2)}
+.slot .ic svg{width:21px;height:21px}
+.slot.images .ic{background:var(--tint-teal);color:var(--ink-teal)}
+.slot.files .ic{background:var(--tint-violet);color:var(--ink-violet)}
+.slot.clip .ic{background:var(--tint-cyan);color:var(--ink-cyan)}
+.slot.text .ic{background:var(--tint-pink);color:var(--ink-pink)}
+.slot h3{margin:0;font-size:16px}.slot .sub{color:var(--faint);font-size:12px}
+.drop{border:1.5px dashed var(--drop-edge);border-radius:var(--r2);padding:26px 16px;text-align:center;cursor:pointer;
+  color:var(--mute);background:var(--soft);transition:.18s}
+.drop:hover{color:var(--ink);border-color:var(--drop-edge-h)}
+.drop.over{color:var(--ink);background:var(--drop-over);border-color:var(--drop-over-edge)}
+.drop .big-ic{font-size:26px;line-height:1.2;opacity:.9}
+.thumbs{display:flex;gap:9px;flex-wrap:wrap}
+.thumbs img{width:74px;height:74px;object-fit:cover;border-radius:14px;border:1px solid var(--edge)}
+.clip-prev{display:none;gap:12px;align-items:flex-start;background:var(--soft2);border:1px solid var(--edge2);border-radius:var(--r2);padding:13px}
+.clip-prev.show{display:flex}
+.clip-prev img{max-width:130px;max-height:130px;border-radius:12px;border:1px solid var(--edge)}
+.clip-prev .tx{flex:1;min-width:0;white-space:pre-wrap;word-break:break-word;max-height:130px;overflow:auto;font-size:13.5px}
+textarea{width:100%;min-height:96px;resize:vertical}
+kbd{background:var(--kbd-bg);border:1px solid var(--edge2);border-bottom-width:2px;border-radius:6px;padding:0 6px;font:11.5px ui-monospace,monospace}
+.list{display:grid;gap:9px}
+.item{display:flex;gap:11px;align-items:center;justify-content:space-between;background:var(--glass3);
+  border:1px solid var(--edge2);border-radius:15px;padding:11px 14px}
+.item .n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .meta{display:flex;gap:9px;align-items:center;flex:none}
+.tag{font-size:11.5px;padding:2.5px 10px;border-radius:999px;border:1px solid var(--edge2);color:var(--mute);white-space:nowrap;background:var(--tag-bg)}
+.tag.near{color:var(--ink-teal);border-color:var(--teal)}
+.tag.remote{color:var(--ink-cyan);border-color:var(--cyan)}
+.tag.off{color:var(--faint)}
+.tag.unpaired{color:var(--ink-violet);border-color:var(--violet)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--dot-off);flex:none}
+.dot.near{background:var(--teal);box-shadow:0 0 10px rgba(45,212,191,.8)}
+.dot.remote{background:var(--cyan);box-shadow:0 0 10px rgba(56,189,248,.8)}
+.dot.unpaired{background:var(--violet)}
+.big{font-size:40px;letter-spacing:8px;font-weight:750;font-variant-numeric:tabular-nums;text-align:center;padding:8px 0}
+.qr{width:196px;height:196px;margin:10px auto;border-radius:18px;overflow:hidden;background:#fff;padding:8px}
+.qr svg{width:100%;height:100%}
+.bar{height:6px;border-radius:6px;background:var(--track);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--teal),var(--cyan),var(--violet));transition:width .2s}
+.ok{color:var(--ok)}.err{color:var(--err)}
+a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
+code{background:var(--code-bg);border:1px solid var(--edge2);padding:1.5px 7px;border-radius:7px;word-break:break-all;font-size:12.5px}
+details{border:1px solid var(--edge2);border-radius:var(--r2);background:var(--soft);padding:13px 16px}
+details summary{cursor:pointer;color:var(--mute);font-weight:650;font-size:13.5px}
+details pre{white-space:pre-wrap;margin:10px 0 0;color:var(--faint);font-size:12px;direction:ltr;text-align:left}
+input[type=checkbox]{width:17px;height:17px;accent-color:var(--teal)}
+.fam-hero{text-align:center;padding:38px 24px 30px;position:relative;overflow:hidden}
+.fam-hero::before{content:"";position:absolute;inset:0;background:radial-gradient(560px 300px at 50% -40%,rgba(167,139,250,.34),transparent 65%),radial-gradient(420px 240px at 82% 110%,rgba(45,212,191,.26),transparent 65%)}
+.fam-hero>*{position:relative}
+.fam-hero img{width:118px;height:118px;border-radius:30px;box-shadow:0 22px 54px rgba(56,189,248,.3)}
+.fam-hero h2{margin:16px 0 4px;font-size:24px;letter-spacing:.14em;font-weight:750}
+.fam-hero p{color:var(--mute);max-width:560px;margin:0 auto}
+.fam-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.fam-card{padding:22px;display:grid;gap:8px;align-content:start;position:relative;overflow:hidden}
+.fam-card::before{content:"";position:absolute;inset:0;opacity:.55;pointer-events:none}
+.fam-card.a::before{background:radial-gradient(340px 200px at 90% -30%,rgba(56,189,248,.32),transparent 65%)}
+.fam-card.b::before{background:radial-gradient(340px 200px at 90% -30%,rgba(167,139,250,.32),transparent 65%)}
+.fam-card.c::before{background:radial-gradient(340px 200px at 90% -30%,rgba(45,212,191,.3),transparent 65%)}
+.fam-card>*{position:relative}
+.fam-card .mark{font-size:30px;line-height:1}
+.fam-card h3{margin:0;font-size:16px}
+.fam-card p{margin:0;color:var(--mute);font-size:13.5px}
+.set-row{display:grid;gap:9px;padding:17px 0;border-top:1px solid var(--edge2)}
+.set-row:first-of-type{border-top:0;padding-top:8px}
+.set-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.set-lab{font-weight:650;font-size:15px}
+.set-input{flex:1;min-width:210px}
+.seg{display:inline-flex;gap:3px;padding:4px;border-radius:999px;background:var(--soft2);border:1px solid var(--edge2)}
+.seg button{background:transparent;color:var(--mute);box-shadow:none;padding:7px 17px;border-radius:999px}
+.seg button:hover{color:var(--ink);filter:none}
+.seg button.on{background:var(--btn-grad);color:var(--btn-ink);box-shadow:var(--btn-shadow)}
+.switch{position:relative;display:inline-flex;flex:none}
+.switch input{appearance:none;-webkit-appearance:none;width:50px;height:29px;margin:0;border-radius:999px;
+  background:var(--track);border:1px solid var(--edge2);cursor:pointer;transition:.2s;position:relative}
+.switch input::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:23px;height:23px;border-radius:50%;
+  background:var(--knob);transition:.2s;box-shadow:0 2px 7px rgba(20,35,70,.3)}
+.switch input:checked{background:var(--btn-grad);border-color:transparent}
+.switch input:checked::after{transform:translateX(-21px)}
+html[dir="ltr"] .switch input:checked::after{transform:translateX(21px)}
+.dir-picker{display:grid;gap:10px;background:var(--soft);border:1px solid var(--edge2);border-radius:var(--r2);padding:14px}
+.dir-list{display:grid;gap:6px;max-height:264px;overflow:auto}
+.dir-item{display:flex;align-items:center;gap:9px;width:100%;text-align:start}
+.set-status{font-size:13px;font-weight:600}
+@media(max-width:920px){
+  .shell{grid-template-columns:1fr;padding:12px;gap:12px}
+  aside{position:static}
+  nav{grid-auto-flow:column;overflow-x:auto}
+  nav button{white-space:nowrap;width:auto}
+  .slots,.fam-grid{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<div class="field"><i></i><i></i><i></i><i></i></div>
+<div class="shell">
+<aside class="glass">
+  <div class="brand">
+    <img src="/icon.png" alt="∞">
+    <div class="me"><b id="me">…</b><small id="ips" dir="ltr"></small></div>
+  </div>
+  <nav id="nav"></nav>
+  <div class="side-dev">
+    <div class="hd"><b data-i="devices"></b><button class="icon-btn" id="refresh" aria-label="refresh">↻</button></div>
+    <div id="sideDevs" class="list" style="gap:7px"></div>
+  </div>
+  <div class="side-foot">
+    <span class="local"><i></i><span data-i="local"></span></span>
+    <select id="lang" aria-label="language"></select>
+  </div>
+</aside>
+<main>
+ <section id="t-send">
+  <div class="glass to-bar">
+    <label data-i="to"></label><select id="peer"></select><span class="mute" id="rmsg"></span>
+  </div>
+  <div class="slots">
+   <div class="glass slot images">
+    <div class="hd"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="8.5" cy="10" r="1.6"/><path d="m5 17 4.5-4.5 3 3L16 12l3 3"/></svg></span>
+     <div><h3 data-i="slot_images"></h3><div class="sub" data-i="slot_images_d"></div></div></div>
+    <div class="drop" id="dropImg"><div class="big-ic">⇪</div><div data-i="drop_images"></div><input id="fileImg" type="file" accept="image/*" multiple class="hide"></div>
+    <div class="thumbs" id="thumbs"></div>
+   </div>
+   <div class="glass slot files">
+    <div class="hd"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 8a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></span>
+     <div><h3 data-i="slot_files"></h3><div class="sub" data-i="slot_files_d"></div></div></div>
+    <div class="drop" id="drop"><div class="big-ic">⇪</div><div data-i="drop"></div><input id="file" type="file" multiple class="hide"></div>
+    <details><summary data-i="path_h"></summary>
+     <div class="row" style="margin-top:10px"><input type="text" id="path" dir="ltr" style="flex:1;min-width:160px"><button id="sendpath" data-i="send"></button></div>
+     <div class="mute" data-i="path_hint" style="margin-top:6px"></div>
+    </details>
+   </div>
+   <div class="glass slot clip" id="clipSlot" tabindex="0">
+    <div class="hd"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="4" width="12" height="17" rx="3"/><path d="M9 4.5A2.5 2.5 0 0 1 15 4.5"/></svg></span>
+     <div><h3 data-i="slot_clip"></h3><div class="sub" data-i="slot_clip_d"></div></div></div>
+    <div class="clip-prev" id="clipPrev"><img id="clipImg" class="hide" alt=""><div class="tx" id="clipTx"></div></div>
+    <div class="row">
+      <button class="sec" id="pasteBtn" data-i="paste"></button>
+      <button id="sendClip" data-i="send_clip" disabled></button>
+      <button class="sec" id="copyClip" data-i="copy" disabled></button>
+    </div>
+    <div class="mute"><kbd>Ctrl</kbd>+<kbd>V</kbd> <span data-i="paste_hint"></span> · <kbd>Ctrl</kbd>+<kbd>C</kbd> <span data-i="copy_hint"></span></div>
+   </div>
+   <div class="glass slot text">
+    <div class="hd"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 11h16M4 16h9"/></svg></span>
+     <div><h3 data-i="slot_text"></h3><div class="sub" data-i="slot_text_d"></div></div></div>
+    <textarea id="txt"></textarea>
+    <div class="row"><button id="sendtxt" data-i="send_text"></button></div>
+   </div>
+  </div>
+  <div id="up" class="list"></div>
+  <div class="glass panel"><h3 data-i="jobs"></h3><div id="jobs" class="list" style="margin-top:10px"></div>
+   <div class="row" style="margin-top:11px"><button class="sec" id="clearjobs" data-i="clear"></button></div></div>
+ </section>
+
+ <section id="t-receive" class="hide">
+  <div class="glass panel"><h3 data-i="inbox"></h3>
+   <div class="row" style="margin:8px 0 12px"><span class="mute" id="inboxPath" dir="ltr"></span><button class="sec" id="openbox" data-i="open_folder"></button></div>
+   <div id="inbox" class="list"></div>
+  </div>
+  <div class="glass panel"><h3 data-i="pairing_h"></h3>
+   <div class="mute" data-i="pairing_d"></div>
+   <div id="codebox" class="hide"><div class="big" id="code" dir="ltr"></div></div>
+   <div id="sasbox" class="hide" style="margin-top:6px"><span class="mute" data-i="sas"></span> <b id="sas" dir="ltr"></b></div>
+   <div class="row" style="margin-top:12px"><button id="gencode" data-i="gen_code"></button><button class="sec" id="offcode" data-i="code_off"></button></div>
+  </div>
+  <div class="glass panel"><h3 data-i="wd_h"></h3>
+   <div class="mute" data-i="wd_d"></div>
+   <div id="wd" class="hide"><div class="qr" id="qr"></div><div id="wdurls" class="list"></div><div class="mute" style="margin-top:8px" id="wdexp"></div></div>
+   <div class="row" style="margin-top:12px"><input type="text" id="wdshare" dir="ltr" data-ph="wd_share_ph" style="flex:1;min-width:210px"></div>
+   <div class="mute" data-i="wd_share_d" style="margin-top:6px"></div>
+   <div class="row" style="margin-top:12px"><button id="wdstart" data-i="start"></button><button class="sec" id="wdstop" data-i="stop"></button></div>
+  </div>
+ </section>
+
+ <section id="t-devices" class="hide">
+  <div class="glass panel"><h3 data-i="devices"></h3>
+   <div class="mute" data-i="devices_d" style="margin-bottom:12px"></div>
+   <div id="devs" class="list"></div>
+  </div>
+  <div class="glass panel"><h3 data-i="addip_h"></h3>
+   <div class="mute" data-i="addip_d"></div>
+   <div class="row" style="margin-top:11px"><input type="text" id="ip" dir="ltr" placeholder="192.168.1.20" style="flex:1;min-width:170px"><button id="addip" data-i="add"></button></div>
+  </div>
+  <details class="glass" style="padding:16px 20px"><summary data-i="diag"></summary><pre id="diag"></pre></details>
+ </section>
+
+ <section id="t-usb" class="hide">
+  <div class="glass panel"><h3 data-i="usb_h"></h3><div class="mute" data-i="usb_d"></div></div>
+  <div class="glass panel"><h3 data-i="usb_out"></h3>
+   <div class="mute" data-i="drive"></div><div id="drives" class="row" style="margin:9px 0"></div>
+   <input type="text" id="u_dest" dir="ltr" data-ph="dest_ph" style="width:100%;margin-bottom:10px">
+   <div class="drop" id="udrop" style="padding:20px"><div data-i="drop"></div><input id="ufile" type="file" multiple class="hide"></div>
+   <div id="ustaged" class="mute" style="margin-top:8px"></div>
+   <input type="text" id="u_paths" dir="ltr" data-ph="items_ph" style="width:100%;margin:10px 0">
+   <label class="row"><input type="checkbox" id="u_app"> <span data-i="with_app"></span></label>
+   <div class="row" style="margin-top:11px"><button id="doexport" data-i="export"></button></div>
+   <div id="u_out" style="margin-top:10px"></div>
+  </div>
+  <div class="glass panel"><h3 data-i="usb_in"></h3>
+   <input type="text" id="u_src" dir="ltr" data-ph="src_ph" style="width:100%;margin-bottom:11px">
+   <div class="row"><button id="doimport" data-i="import"></button></div>
+   <div id="i_out" style="margin-top:10px"></div>
+  </div>
+ </section>
+
+ <section id="t-family" class="hide">
+  <div class="glass fam-hero">
+    <img src="/icon.png" alt="∞">
+    <h2 dir="ltr">CONTINUUM</h2>
+    <p data-i="fam_d"></p>
+  </div>
+  <div class="fam-grid">
+   <div class="glass fam-card a"><div class="mark">∞</div><h3 data-i="fam_this"></h3><p data-i="fam_this_d"></p></div>
+   <div class="glass fam-card b"><div class="mark">◍</div><h3 dir="ltr">CONTINUUM Console</h3><p data-i="fam_console_d"></p></div>
+   <div class="glass fam-card c"><div class="mark">⬡</div><h3 dir="ltr">CONTINUUM Platform</h3><p data-i="fam_platform_d"></p></div>
+  </div>
+ </section>
+ <section id="t-settings" class="hide">
+  <div class="glass panel"><h3 data-i="set_h"></h3><div class="mute" data-i="set_d"></div>
+   <div class="set-row">
+    <div class="set-head"><span class="set-lab" data-i="set_theme"></span>
+     <span class="seg" id="themeSeg">
+      <button type="button" data-theme-choice="light" data-i="theme_light"></button>
+      <button type="button" data-theme-choice="dark" data-i="theme_dark"></button>
+      <button type="button" data-theme-choice="system" data-i="theme_system"></button>
+     </span></div>
+   </div>
+   <div class="set-row">
+    <div class="set-head"><span class="set-lab" data-i="set_lang"></span>
+     <select id="setLang" aria-label="language"></select></div>
+   </div>
+   <div class="set-row">
+    <span class="set-lab" data-i="set_alias"></span>
+    <div class="mute" data-i="set_alias_d"></div>
+    <div class="row"><input type="text" id="setAlias" class="set-input" data-ph="set_alias_ph"></div>
+   </div>
+   <div class="set-row">
+    <span class="set-lab" data-i="set_inbox"></span>
+    <div class="mute" data-i="set_inbox_d"></div>
+    <div class="row"><input type="text" id="setInbox" class="set-input" dir="ltr"><button type="button" class="sec" id="browseInbox" data-i="browse"></button></div>
+    <div class="dir-picker hide" id="dirPicker">
+     <code id="dirCur" dir="ltr"></code>
+     <div class="row" id="dirShortcuts"></div>
+     <div class="dir-list" id="dirList"></div>
+     <div class="mute" id="dirMsg"></div>
+     <div class="row">
+      <button type="button" class="sec" id="dirUp" data-i="dir_up"></button>
+      <button type="button" id="dirChoose" data-i="dir_choose"></button>
+      <button type="button" class="sec" id="dirClose" data-i="close"></button>
+     </div>
+    </div>
+   </div>
+   <div class="set-row">
+    <div class="set-head"><span class="set-lab" data-i="set_ls"></span>
+     <label class="switch"><input type="checkbox" id="setLs"></label></div>
+    <div class="mute" data-i="set_ls_d"></div>
+   </div>
+   <div class="row" style="margin-top:16px">
+    <button type="button" id="setSave" data-i="set_save"></button>
+    <span class="set-status mute" id="setStatus" aria-live="polite"></span>
+   </div>
+  </div>
+ </section>
+</main>
+</div>
+<script>
+const I={
+en:{send_h:"Send files",to:"Send to",drop:"Drop files here or click to choose",text_h:"Send text / link",send_text:"Send text",path_h:"Send by path (files or folders)",send:"Send",path_hint:"Full path on this computer. Folders keep their structure.",jobs:"Transfers",clear:"Clear finished",inbox:"Received files",open_folder:"Open folder",empty:"Nothing here yet",download:"Download",pairing_h:"Let another device pair with me",pairing_d:"Create a one-time code and enter it on the other device.",gen_code:"New code",code_off:"Close pairing",sas:"Compare this code on both devices:",wd_h:"Browser portal (no app needed)",wd_d:"For phones, Macs or any device with only a browser: scan the QR on the same Wi-Fi. Link works for a limited time.",start:"Start",stop:"Stop",expires:"Expires",usb_h:"USB drive / no network",usb_d:"Copy files onto a USB stick or external disk, plug it into the other device and import. Works between any systems. Files over 4 GB are split automatically and verified with SHA-256.",usb_out:"Export to drive",usb_in:"Import from drive",drive:"Detected drives (tap to use):",dest_ph:"Drive folder, e.g. E:\\ or /media/usb",items_ph:"Extra files/folders (full paths, separated by ;)",with_app:"Also copy this app to the drive (portable)",export:"Export",src_ph:"Drive folder to import from",import:"Import",devices:"Devices",refresh:"Search again",addip_h:"Connect by IP",addip_d:"Use when automatic search finds nothing (hotspot, USB tethering, other subnet).",add:"Add",diag:"Diagnostics",pair:"Pair",paired:"Paired",nearby:"Nearby",offline:"Offline",remote:"Remote",ls:"LocalSend",pair_first:"Pair first",none:"No devices yet. Open ∞ or LocalSend on the other device on the same network, or use USB.",code_prompt:"Enter the code shown on the other device",running:"Sending…",done:"Done",error:"Error",choose:"— choose a device —",paired_ok:"Paired. Compare code:",tabs:["Send","Receive","USB","Devices"],saved:"Saved to",files:"files",imported:"Imported",skip:"Already imported"},
+ar:{send_h:"إرسال ملفات",to:"أرسل إلى",drop:"اسحب الملفات هنا أو اضغط للاختيار",text_h:"إرسال نص / رابط",send_text:"إرسال النص",path_h:"إرسال بالمسار (ملفات أو مجلدات)",send:"إرسال",path_hint:"المسار الكامل على هذا الجهاز. المجلدات تحافظ على هيكلها.",jobs:"التحويلات",clear:"مسح المنتهي",inbox:"الملفات المستلمة",open_folder:"فتح المجلد",empty:"لا يوجد شيء بعد",download:"تنزيل",pairing_h:"السماح لجهاز آخر بالاقتران بي",pairing_d:"أنشئ كودًا لمرة واحدة وأدخله على الجهاز الآخر.",gen_code:"كود جديد",code_off:"إغلاق الاقتران",sas:"قارن هذا الكود على الجهازين:",wd_h:"بوابة المتصفح (بدون تطبيق)",wd_d:"للهواتف والماك وأي جهاز فيه متصفح فقط: امسح الـ QR على نفس الواي فاي. الرابط مؤقت.",start:"ابدأ",stop:"إيقاف",expires:"ينتهي",usb_h:"فلاشة USB / بدون شبكة",usb_d:"انسخ الملفات على فلاشة أو هارد خارجي، وصّله بالجهاز الآخر واستورد. يعمل بين أي أنظمة. الملفات فوق 4 جيجا تتقسم تلقائيًا ويتم التحقق منها بـ SHA-256.",usb_out:"تصدير إلى الفلاشة",usb_in:"استيراد من الفلاشة",drive:"الأقراص المكتشفة (اضغط للاستخدام):",dest_ph:"مجلد الفلاشة مثل E:\\ أو /media/usb",items_ph:"ملفات/مجلدات إضافية (مسارات كاملة مفصولة بـ ;)",with_app:"انسخ التطبيق نفسه على الفلاشة (محمول)",export:"تصدير",src_ph:"مجلد الفلاشة للاستيراد منه",import:"استيراد",devices:"الأجهزة",refresh:"بحث مرة أخرى",addip_h:"اتصال بالـ IP",addip_d:"استخدمه لو البحث التلقائي ما لقى شيء (هوت سبوت، USB تثبيت، شبكة مختلفة).",add:"إضافة",diag:"التشخيص",pair:"اقتران",paired:"مقترن",nearby:"قريب",offline:"غير متصل",remote:"بعيد",ls:"LocalSend",pair_first:"اقترن أولًا",none:"لا توجد أجهزة. افتح ∞ أو LocalSend على الجهاز الآخر في نفس الشبكة، أو استخدم USB.",code_prompt:"أدخل الكود الظاهر على الجهاز الآخر",running:"جارٍ الإرسال…",done:"تم",error:"خطأ",choose:"— اختر جهازًا —",paired_ok:"تم الاقتران. قارن الكود:",tabs:["إرسال","استقبال","USB","الأجهزة"],saved:"تم الحفظ في",files:"ملف",imported:"تم الاستيراد",skip:"تم استيراده من قبل"},
+fr:{send_h:"Envoyer des fichiers",to:"Envoyer à",drop:"Déposez des fichiers ici ou cliquez",text_h:"Envoyer texte / lien",send_text:"Envoyer",path_h:"Envoyer par chemin",send:"Envoyer",path_hint:"Chemin complet sur cet ordinateur.",jobs:"Transferts",clear:"Effacer terminés",inbox:"Fichiers reçus",open_folder:"Ouvrir le dossier",empty:"Rien pour l'instant",download:"Télécharger",pairing_h:"Autoriser un autre appareil à s'appairer",pairing_d:"Créez un code unique et saisissez-le sur l'autre appareil.",gen_code:"Nouveau code",code_off:"Fermer",sas:"Comparez ce code sur les deux appareils :",wd_h:"Portail navigateur (sans appli)",wd_d:"Scannez le QR sur le même Wi-Fi. Lien temporaire.",start:"Démarrer",stop:"Arrêter",expires:"Expire",usb_h:"Clé USB / sans réseau",usb_d:"Copiez sur une clé, branchez-la sur l'autre appareil et importez. Fichiers > 4 Go découpés, vérifiés en SHA-256.",usb_out:"Exporter vers la clé",usb_in:"Importer depuis la clé",drive:"Lecteurs détectés :",dest_ph:"Dossier de la clé, ex. E:\\",items_ph:"Autres chemins (séparés par ;)",with_app:"Copier aussi l'appli sur la clé",export:"Exporter",src_ph:"Dossier de la clé",import:"Importer",devices:"Appareils",refresh:"Rechercher",addip_h:"Connexion par IP",addip_d:"Si la recherche automatique échoue.",add:"Ajouter",diag:"Diagnostic",pair:"Appairer",paired:"Appairé",nearby:"Proche",offline:"Hors ligne",remote:"Distant",ls:"LocalSend",pair_first:"Appairer d'abord",none:"Aucun appareil. Ouvrez ∞ ou LocalSend sur l'autre appareil, ou utilisez USB.",code_prompt:"Code affiché sur l'autre appareil",running:"Envoi…",done:"Terminé",error:"Erreur",choose:"— choisir —",paired_ok:"Appairé. Comparez :",tabs:["Envoyer","Recevoir","USB","Appareils"],saved:"Enregistré dans",files:"fichiers",imported:"Importé",skip:"Déjà importé"},
+es:{send_h:"Enviar archivos",to:"Enviar a",drop:"Suelte archivos aquí o haga clic",text_h:"Enviar texto / enlace",send_text:"Enviar",path_h:"Enviar por ruta",send:"Enviar",path_hint:"Ruta completa en este equipo.",jobs:"Transferencias",clear:"Borrar terminadas",inbox:"Archivos recibidos",open_folder:"Abrir carpeta",empty:"Nada todavía",download:"Descargar",pairing_h:"Permitir que otro dispositivo se empareje",pairing_d:"Cree un código de un solo uso e introdúzcalo en el otro dispositivo.",gen_code:"Nuevo código",code_off:"Cerrar",sas:"Compare este código en ambos:",wd_h:"Portal de navegador (sin app)",wd_d:"Escanee el QR en la misma Wi-Fi. Enlace temporal.",start:"Iniciar",stop:"Detener",expires:"Caduca",usb_h:"USB / sin red",usb_d:"Copie a una memoria USB, conéctela al otro equipo e importe. Archivos >4 GB se dividen y verifican con SHA-256.",usb_out:"Exportar al USB",usb_in:"Importar del USB",drive:"Unidades detectadas:",dest_ph:"Carpeta del USB, p. ej. E:\\",items_ph:"Otras rutas (separadas por ;)",with_app:"Copiar también la app al USB",export:"Exportar",src_ph:"Carpeta del USB",import:"Importar",devices:"Dispositivos",refresh:"Buscar de nuevo",addip_h:"Conectar por IP",addip_d:"Si la búsqueda automática no encuentra nada.",add:"Añadir",diag:"Diagnóstico",pair:"Emparejar",paired:"Emparejado",nearby:"Cerca",offline:"Sin conexión",remote:"Remoto",ls:"LocalSend",pair_first:"Empareje primero",none:"Sin dispositivos. Abra ∞ o LocalSend en el otro, o use USB.",code_prompt:"Código mostrado en el otro dispositivo",running:"Enviando…",done:"Listo",error:"Error",choose:"— elegir —",paired_ok:"Emparejado. Compare:",tabs:["Enviar","Recibir","USB","Dispositivos"],saved:"Guardado en",files:"archivos",imported:"Importado",skip:"Ya importado"},
+tr:{send_h:"Dosya gönder",to:"Alıcı",drop:"Dosyaları buraya bırakın veya tıklayın",text_h:"Metin / bağlantı gönder",send_text:"Gönder",path_h:"Yol ile gönder",send:"Gönder",path_hint:"Bu bilgisayardaki tam yol.",jobs:"Aktarımlar",clear:"Bitenleri temizle",inbox:"Alınan dosyalar",open_folder:"Klasörü aç",empty:"Henüz yok",download:"İndir",pairing_h:"Başka cihaz eşleşsin",pairing_d:"Tek kullanımlık kod oluşturup diğer cihaza girin.",gen_code:"Yeni kod",code_off:"Kapat",sas:"Bu kodu iki cihazda karşılaştırın:",wd_h:"Tarayıcı portalı (uygulamasız)",wd_d:"Aynı Wi-Fi'da QR'ı tarayın. Bağlantı geçicidir.",start:"Başlat",stop:"Durdur",expires:"Bitiş",usb_h:"USB bellek / ağsız",usb_d:"USB belleğe kopyalayın, diğer cihaza takıp içe aktarın. 4 GB üstü dosyalar bölünür, SHA-256 ile doğrulanır.",usb_out:"Belleğe aktar",usb_in:"Bellekten al",drive:"Bulunan sürücüler:",dest_ph:"Bellek klasörü, örn. E:\\",items_ph:"Ek yollar (; ile ayırın)",with_app:"Uygulamayı da belleğe kopyala",export:"Dışa aktar",src_ph:"Bellek klasörü",import:"İçe aktar",devices:"Cihazlar",refresh:"Tekrar ara",addip_h:"IP ile bağlan",addip_d:"Otomatik arama bulamazsa.",add:"Ekle",diag:"Tanılama",pair:"Eşleştir",paired:"Eşleşti",nearby:"Yakın",offline:"Çevrimdışı",remote:"Uzak",ls:"LocalSend",pair_first:"Önce eşleştirin",none:"Cihaz yok. Diğer cihazda ∞/LocalSend açın veya USB kullanın.",code_prompt:"Diğer cihazdaki kodu girin",running:"Gönderiliyor…",done:"Tamam",error:"Hata",choose:"— seçin —",paired_ok:"Eşleşti. Karşılaştırın:",tabs:["Gönder","Al","USB","Cihazlar"],saved:"Kaydedildi",files:"dosya",imported:"İçe aktarıldı",skip:"Zaten alınmış"},
+zh:{send_h:"发送文件",to:"发送到",drop:"拖放文件到此处或点击选择",text_h:"发送文本/链接",send_text:"发送",path_h:"按路径发送",send:"发送",path_hint:"本机上的完整路径。",jobs:"传输",clear:"清除已完成",inbox:"已接收文件",open_folder:"打开文件夹",empty:"暂无内容",download:"下载",pairing_h:"允许其他设备配对",pairing_d:"生成一次性代码并在对方设备输入。",gen_code:"新代码",code_off:"关闭配对",sas:"请在两台设备上核对此代码：",wd_h:"浏览器门户（无需安装）",wd_d:"在同一 Wi-Fi 下扫描二维码。链接限时有效。",start:"开始",stop:"停止",expires:"到期",usb_h:"U 盘 / 无网络",usb_d:"复制到 U 盘，插入另一台设备后导入。支持任意系统；超过 4 GB 的文件自动分卷并用 SHA-256 校验。",usb_out:"导出到 U 盘",usb_in:"从 U 盘导入",drive:"检测到的驱动器：",dest_ph:"U 盘目录，如 E:\\",items_ph:"其他路径（用 ; 分隔）",with_app:"同时把本应用复制到 U 盘",export:"导出",src_ph:"U 盘目录",import:"导入",devices:"设备",refresh:"重新搜索",addip_h:"通过 IP 连接",addip_d:"自动搜索无结果时使用。",add:"添加",diag:"诊断",pair:"配对",paired:"已配对",nearby:"附近",offline:"离线",remote:"远程",ls:"LocalSend",pair_first:"请先配对",none:"暂无设备。请在对方打开 ∞ 或 LocalSend，或使用 U 盘。",code_prompt:"输入对方设备上显示的代码",running:"发送中…",done:"完成",error:"错误",choose:"— 选择设备 —",paired_ok:"已配对。请核对：",tabs:["发送","接收","USB","设备"],saved:"已保存到",files:"个文件",imported:"已导入",skip:"已导入过"}
+};
+const X={
+ar:{tabs:["إرسال","استقبال","الأجهزة","USB","العائلة","الإعدادات"],local:"محلي",slot_images:"صور",slot_images_d:"من المعرض أو اسحبها هنا",slot_files:"ملفات",slot_files_d:"أي ملف أو مجلد، بأي حجم",slot_clip:"حافظة",slot_clip_d:"الصق هنا وابعته كما هو",slot_text:"نص",slot_text_d:"رسالة أو رابط",drop_images:"اسحب الصور هنا أو اضغط للاختيار",paste:"لصق من الحافظة",send_clip:"إرسال الحافظة",copy:"نسخ",copied:"تم النسخ ✓",paste_hint:"للصق مباشرة",copy_hint:"لنسخ المعروض",clip_empty:"الحافظة فارغة أو المتصفح منع قراءتها — الصق بـ Ctrl+V",devices_d:"أجهزتك المعروفة ظاهرة دائماً، بحالتها وآخر ظهور لها.",pres_near:"قريب أونلاين",pres_remote:"بعيد أونلاين",pres_off:"أوفلاين",pres_unpaired:"قريب — لم يقترن بعد",last_seen:"آخر ظهور",now:"الآن",none:"لا توجد أجهزة بعد. افتح التطبيق على الجهاز الآخر في نفس الشبكة، أو استخدم USB.",fam_d:"عائلة واحدة بهوية واحدة: زجاج بلّوري، هدوء، وشغل حقيقي يشتغل. اللي يشوف أي واحد فيهم يعرف إنه من نفس العيلة.",fam_this:"∞ — هذا التطبيق",fam_this_d:"إرسال واستقبال أي شيء بين أي أجهزة: شبكة محلية، متصفح فقط، LocalSend، أو فلاشة. بلا اسم — الأيقونة تحكي كل شيء.",fam_console_d:"واجهة التحكم: محادثة وصوت ومرفقات وأرينا نماذج ومزوّدون وسجلات وذاكرة محلية مشتركة.",fam_platform_d:"العمود الفقري: خادم MCP موحّد يصل النماذج بالبرامج، لأتمتة BIM/AIM كاملة بمدخلات قليلة جداً."},
+en:{tabs:["Send","Receive","Devices","USB","Family","Settings"],local:"Local",slot_images:"Images",slot_images_d:"From your gallery, or drop here",slot_files:"Files",slot_files_d:"Any file or folder, any size",slot_clip:"Clipboard",slot_clip_d:"Paste here, send as-is",slot_text:"Text",slot_text_d:"A message or a link",drop_images:"Drop images here or click to choose",paste:"Paste from clipboard",send_clip:"Send clipboard",copy:"Copy",copied:"Copied ✓",paste_hint:"to paste directly",copy_hint:"to copy what's shown",clip_empty:"Clipboard is empty or the browser blocked reading it — paste with Ctrl+V",devices_d:"Your known devices are always here, with their state and last seen.",pres_near:"Online nearby",pres_remote:"Online remote",pres_off:"Offline",pres_unpaired:"Nearby — not paired yet",last_seen:"Last seen",now:"now",none:"No devices yet. Open the app on the other device on the same network, or use USB.",fam_d:"One family, one identity: crystalline glass, calm, and real work that runs. See any one of them and you know the family.",fam_this:"∞ — this app",fam_this_d:"Send and receive anything between any devices: local network, browser only, LocalSend, or a USB drive. Nameless — the icon tells it all.",fam_console_d:"The control surface: chat, voice, attachments, model arena, providers, logs and shared local memory.",fam_platform_d:"The backbone: a unified MCP server connecting models to programs, for full BIM/AIM automation from minimal input."},
+fr:{tabs:["Envoyer","Recevoir","Appareils","USB","Famille","Réglages"],local:"Local",slot_images:"Images",slot_images_d:"Depuis la galerie, ou déposez ici",slot_files:"Fichiers",slot_files_d:"Tout fichier ou dossier",slot_clip:"Presse-papiers",slot_clip_d:"Collez ici, envoyez tel quel",slot_text:"Texte",slot_text_d:"Un message ou un lien",drop_images:"Déposez des images ici ou cliquez",paste:"Coller",send_clip:"Envoyer le presse-papiers",copy:"Copier",copied:"Copié ✓",paste_hint:"pour coller",copy_hint:"pour copier",clip_empty:"Presse-papiers vide ou bloqué — collez avec Ctrl+V",devices_d:"Vos appareils connus, toujours visibles, avec état et dernière présence.",pres_near:"En ligne (proche)",pres_remote:"En ligne (distant)",pres_off:"Hors ligne",pres_unpaired:"Proche — non appairé",last_seen:"Vu",now:"maintenant",fam_d:"Une famille, une identité : verre cristallin, calme, et du vrai travail.",fam_this:"∞ — cette appli",fam_this_d:"Envoyer et recevoir entre tous appareils : réseau local, navigateur, LocalSend ou clé USB. Sans nom — l'icône dit tout.",fam_console_d:"La surface de contrôle : chat, voix, pièces jointes, arène de modèles, fournisseurs, journaux et mémoire locale partagée.",fam_platform_d:"La colonne vertébrale : un serveur MCP unifié reliant les modèles aux programmes, pour une automatisation BIM/AIM complète."},
+es:{tabs:["Enviar","Recibir","Dispositivos","USB","Familia","Ajustes"],local:"Local",slot_images:"Imágenes",slot_images_d:"Desde la galería, o suelte aquí",slot_files:"Archivos",slot_files_d:"Cualquier archivo o carpeta",slot_clip:"Portapapeles",slot_clip_d:"Pegue aquí, envíe tal cual",slot_text:"Texto",slot_text_d:"Un mensaje o un enlace",drop_images:"Suelte imágenes aquí o haga clic",paste:"Pegar",send_clip:"Enviar portapapeles",copy:"Copiar",copied:"Copiado ✓",paste_hint:"para pegar",copy_hint:"para copiar",clip_empty:"Portapapeles vacío o bloqueado — pegue con Ctrl+V",devices_d:"Sus dispositivos conocidos, siempre visibles, con estado y última vez.",pres_near:"En línea cerca",pres_remote:"En línea remoto",pres_off:"Sin conexión",pres_unpaired:"Cerca — sin emparejar",last_seen:"Visto",now:"ahora",fam_d:"Una familia, una identidad: cristal, calma y trabajo real.",fam_this:"∞ — esta app",fam_this_d:"Enviar y recibir entre cualquier dispositivo: red local, navegador, LocalSend o USB. Sin nombre: el icono lo dice todo.",fam_console_d:"La superficie de control: chat, voz, adjuntos, arena de modelos, proveedores, registros y memoria local compartida.",fam_platform_d:"La columna vertebral: un servidor MCP unificado que conecta modelos con programas, para automatización BIM/AIM completa."},
+tr:{tabs:["Gönder","Al","Cihazlar","USB","Aile","Ayarlar"],local:"Yerel",slot_images:"Görseller",slot_images_d:"Galeriden veya buraya bırakın",slot_files:"Dosyalar",slot_files_d:"Her dosya veya klasör",slot_clip:"Pano",slot_clip_d:"Buraya yapıştırın, olduğu gibi gönderin",slot_text:"Metin",slot_text_d:"Mesaj veya bağlantı",drop_images:"Görselleri buraya bırakın veya tıklayın",paste:"Panodan yapıştır",send_clip:"Panoyu gönder",copy:"Kopyala",copied:"Kopyalandı ✓",paste_hint:"yapıştırmak için",copy_hint:"kopyalamak için",clip_empty:"Pano boş veya engellendi — Ctrl+V ile yapıştırın",devices_d:"Bilinen cihazlarınız her zaman burada, durumu ve son görülmesiyle.",pres_near:"Yakında çevrimiçi",pres_remote:"Uzaktan çevrimiçi",pres_off:"Çevrimdışı",pres_unpaired:"Yakında — eşleşmedi",last_seen:"Son görülme",now:"şimdi",fam_d:"Tek aile, tek kimlik: kristal cam, sakinlik ve gerçek iş.",fam_this:"∞ — bu uygulama",fam_this_d:"Her cihaz arasında gönder/al: yerel ağ, tarayıcı, LocalSend veya USB. İsimsiz — simge her şeyi anlatır.",fam_console_d:"Kontrol yüzeyi: sohbet, ses, ekler, model arenası, sağlayıcılar, kayıtlar ve paylaşılan yerel bellek.",fam_platform_d:"Omurga: modelleri programlara bağlayan birleşik MCP sunucusu, tam BIM/AIM otomasyonu için."},
+zh:{tabs:["发送","接收","设备","USB","家族","设置"],local:"本地",slot_images:"图片",slot_images_d:"从相册选择，或拖放到此处",slot_files:"文件",slot_files_d:"任意文件或文件夹",slot_clip:"剪贴板",slot_clip_d:"粘贴到此处，原样发送",slot_text:"文本",slot_text_d:"消息或链接",drop_images:"拖放图片到此处或点击选择",paste:"从剪贴板粘贴",send_clip:"发送剪贴板",copy:"复制",copied:"已复制 ✓",paste_hint:"直接粘贴",copy_hint:"复制所示内容",clip_empty:"剪贴板为空或被浏览器阻止 — 请用 Ctrl+V 粘贴",devices_d:"您已知的设备始终在此，含状态与最后出现时间。",pres_near:"附近在线",pres_remote:"远程在线",pres_off:"离线",pres_unpaired:"附近 — 尚未配对",last_seen:"最后出现",now:"刚刚",fam_d:"一个家族，一种身份：水晶玻璃、宁静、真正能用的工作。",fam_this:"∞ — 本应用",fam_this_d:"在任意设备间发送和接收：局域网、仅浏览器、LocalSend 或 U 盘。无名——图标说明一切。",fam_console_d:"控制界面：聊天、语音、附件、模型竞技场、服务商、日志与共享本地记忆。",fam_platform_d:"骨干：统一 MCP 服务器连接模型与程序，实现完整的 BIM/AIM 自动化。"}
+};
+for(const k in X)Object.assign(I[k],X[k]);
+const Y={
+ar:{set_h:"الإعدادات",set_d:"المظهر واللغة واسم الجهاز ومكان الحفظ — تُطبق فوراً وتُحفظ على هذا الجهاز بزر الحفظ.",set_theme:"المظهر",theme_dark:"ليلي",theme_light:"نهاري",theme_system:"حسب النظام",set_lang:"اللغة",set_alias:"اسم هذا الجهاز",set_alias_d:"الاسم اللي تشوفه الأجهزة التانية.",set_alias_ph:"اسم الجهاز",set_inbox:"مكان التنزيل / الاستلام",set_inbox_d:"الملفات المستلمة تتحفظ هنا.",browse:"تصفح…",dir_up:"⬆ الأعلى",dir_choose:"اختيار هذا المجلد",close:"إغلاق",dir_empty:"لا توجد مجلدات فرعية هنا",set_ls:"قبول إرسال LocalSend",set_ls_d:"السماح لأجهزة LocalSend على نفس الشبكة بالإرسال إلى هذا الجهاز.",set_save:"حفظ الإعدادات",set_saved:"تم الحفظ ✓",wd_share_d:"اختياري: مسار ملف على هذا الجهاز يبقى متاحاً للتنزيل من بوابة المتصفح.",wd_share_ph:"مسار ملف للمشاركة للتنزيل (اختياري)"},
+en:{set_h:"Settings",set_d:"Appearance, language, device name and download location — applied immediately, saved on this device with the Save button.",set_theme:"Appearance",theme_dark:"Night",theme_light:"Day",theme_system:"System",set_lang:"Language",set_alias:"This device's name",set_alias_d:"The name other devices see.",set_alias_ph:"Device name",set_inbox:"Download / inbox location",set_inbox_d:"Received files are saved here.",browse:"Browse…",dir_up:"⬆ Up",dir_choose:"Choose this folder",close:"Close",dir_empty:"No subfolders here",set_ls:"Accept LocalSend transfers",set_ls_d:"Let LocalSend devices on the same network send to this device.",set_save:"Save settings",set_saved:"Saved ✓",wd_share_d:"Optional: a file path on this device, offered for download in the browser portal.",wd_share_ph:"File path to share for download (optional)"},
+fr:{set_h:"Réglages",set_d:"Apparence, langue, nom de l'appareil et dossier de réception — appliqués aussitôt, enregistrés avec le bouton Enregistrer.",set_theme:"Apparence",theme_dark:"Nuit",theme_light:"Jour",theme_system:"Système",set_lang:"Langue",set_alias:"Nom de cet appareil",set_alias_d:"Le nom vu par les autres appareils.",set_alias_ph:"Nom de l'appareil",set_inbox:"Dossier de téléchargement / réception",set_inbox_d:"Les fichiers reçus sont enregistrés ici.",browse:"Parcourir…",dir_up:"⬆ Parent",dir_choose:"Choisir ce dossier",close:"Fermer",dir_empty:"Aucun sous-dossier ici",set_ls:"Accepter les envois LocalSend",set_ls_d:"Autoriser les appareils LocalSend du même réseau à envoyer ici.",set_save:"Enregistrer",set_saved:"Enregistré ✓",wd_share_d:"Optionnel : chemin d'un fichier de cet appareil, proposé en téléchargement dans le portail navigateur.",wd_share_ph:"Chemin du fichier à partager (optionnel)"},
+es:{set_h:"Ajustes",set_d:"Apariencia, idioma, nombre del dispositivo y carpeta de descarga: se aplica al instante y se guarda con el botón Guardar.",set_theme:"Apariencia",theme_dark:"Noche",theme_light:"Día",theme_system:"Sistema",set_lang:"Idioma",set_alias:"Nombre de este dispositivo",set_alias_d:"El nombre que ven los demás dispositivos.",set_alias_ph:"Nombre del dispositivo",set_inbox:"Ubicación de descarga / recepción",set_inbox_d:"Los archivos recibidos se guardan aquí.",browse:"Examinar…",dir_up:"⬆ Subir",dir_choose:"Elegir esta carpeta",close:"Cerrar",dir_empty:"No hay subcarpetas aquí",set_ls:"Aceptar envíos LocalSend",set_ls_d:"Permitir que dispositivos LocalSend de la misma red envíen a este dispositivo.",set_save:"Guardar ajustes",set_saved:"Guardado ✓",wd_share_d:"Opcional: ruta de un archivo de este equipo, ofrecido para descargar en el portal del navegador.",wd_share_ph:"Ruta del archivo a compartir (opcional)"},
+tr:{set_h:"Ayarlar",set_d:"Görünüm, dil, cihaz adı ve indirme konumu — hemen uygulanır, Kaydet düğmesiyle bu cihaza kaydedilir.",set_theme:"Görünüm",theme_dark:"Gece",theme_light:"Gündüz",theme_system:"Sistem",set_lang:"Dil",set_alias:"Bu cihazın adı",set_alias_d:"Diğer cihazların gördüğü ad.",set_alias_ph:"Cihaz adı",set_inbox:"İndirme / gelen kutusu konumu",set_inbox_d:"Alınan dosyalar buraya kaydedilir.",browse:"Gözat…",dir_up:"⬆ Yukarı",dir_choose:"Bu klasörü seç",close:"Kapat",dir_empty:"Burada alt klasör yok",set_ls:"LocalSend aktarımlarını kabul et",set_ls_d:"Aynı ağdaki LocalSend cihazlarının bu cihaza göndermesine izin ver.",set_save:"Ayarları kaydet",set_saved:"Kaydedildi ✓",wd_share_d:"İsteğe bağlı: bu cihazdaki bir dosyanın yolu, tarayıcı portalında indirmeye sunulur.",wd_share_ph:"İndirme için paylaşılacak dosya yolu (isteğe bağlı)"},
+zh:{set_h:"设置",set_d:"外观、语言、设备名称与下载位置——立即生效，点击保存后存于本机。",set_theme:"外观",theme_dark:"夜间",theme_light:"日间",theme_system:"跟随系统",set_lang:"语言",set_alias:"本设备名称",set_alias_d:"其他设备看到的名称。",set_alias_ph:"设备名称",set_inbox:"下载 / 接收位置",set_inbox_d:"接收的文件保存在此处。",browse:"浏览…",dir_up:"⬆ 上一级",dir_choose:"选择此文件夹",close:"关闭",dir_empty:"此处没有子文件夹",set_ls:"接受 LocalSend 传输",set_ls_d:"允许同一网络中的 LocalSend 设备向本设备发送。",set_save:"保存设置",set_saved:"已保存 ✓",wd_share_d:"可选：本机上的一个文件路径，将在浏览器门户中提供下载。",wd_share_ph:"要分享下载的文件路径（可选）"}
+};
+for(const k in Y)Object.assign(I[k],Y[k]);
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const TOKEN=new URLSearchParams(location.search).get('t')||sessionStorage.getItem('t')||'';
+try{sessionStorage.setItem('t',TOKEN)}catch(e){}
+const NAMES={ar:"العربية",en:"English",fr:"Français",es:"Español",tr:"Türkçe",zh:"中文"};
+const ICONS=[
+ '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4Z"/></svg>',
+ '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 4v11m0 0 4.5-4.5M12 15 7.5 10.5"/><path d="M4 19h16"/></svg>',
+ '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="13" height="10" rx="2.5"/><rect x="15" y="10" width="6" height="10" rx="2"/></svg>',
+ '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 3v6m6-6v6M7 9h10v3a5 5 0 0 1-10 0Z"/><path d="M12 17v4"/></svg>',
+ '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6.5 15.5c-2.2 0-4-1.8-4-4s1.8-4 4-4c3.4 0 7.6 8 11 8 2.2 0 4-1.8 4-4s-1.8-4-4-4c-3.4 0-7.6 8-11 8Z" transform="translate(-1.5 1)"/></svg>',
+ '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>'];
+let lang=(()=>{try{const s=localStorage.getItem('lang');if(s&&I[s])return s}catch(e){}return 'ar'})();
+const t=k=>(I[lang]&&I[lang][k])??I.en[k]??k;
+let S={},tab=0,staged=[],clip=null,setDirty=false;
+let themePref=(()=>{try{const s=localStorage.getItem('theme');if(s==='light'||s==='dark'||s==='system')return s}catch(e){}return 'dark'})();
+async function api(p,body){const r=await fetch(p,{method:body===undefined?'GET':'POST',headers:{'X-Token':TOKEN,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j}
+function fmt(n){const u=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<4){n/=1024;i++}return n.toFixed(i?1:0)+' '+u[i]}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function pres(d){const p=d.presence||'';
+ if(p==='online-nearby')return['near',t('pres_near')];
+ if(p==='online-remote')return['remote',t('pres_remote')];
+ if(p==='nearby-unpaired')return['unpaired',t('pres_unpaired')];
+ return['off',t('pres_off')]}
+function lastSeen(d){const ts=d.lastSeenUnix;if(!ts)return'';
+ const diff=Math.max(0,Math.floor(Date.now()/1000)-ts);
+ if(diff<45)return t('now');
+ try{const rtf=new Intl.RelativeTimeFormat(lang,{numeric:'auto'});
+  if(diff<3600)return rtf.format(-Math.round(diff/60),'minute');
+  if(diff<86400)return rtf.format(-Math.round(diff/3600),'hour');
+  return rtf.format(-Math.round(diff/86400),'day')}catch(e){return new Date(ts*1000).toLocaleString()}}
+function applyLang(){document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';
+ $$('[data-i]').forEach(e=>e.textContent=t(e.dataset.i));$$('[data-ph]').forEach(e=>e.placeholder=t(e.dataset.ph));
+ $('#nav').innerHTML=t('tabs').map((x,i)=>`<button class="${i===tab?'on':''}" data-t="${i}">${ICONS[i]}<span>${x}</span></button>`).join('');
+ $$('#nav button').forEach(b=>b.onclick=()=>{tab=+b.dataset.t;applyLang()});show();render()}
+function show(){['send','receive','devices','usb','family','settings'].forEach((n,i)=>$('#t-'+n).classList.toggle('hide',i!==tab))}
+$('#lang').innerHTML=Object.keys(I).map(k=>`<option value="${k}">${NAMES[k]}</option>`).join('');$('#lang').value=lang;
+$('#lang').onchange=e=>{lang=e.target.value;try{localStorage.setItem('lang',lang)}catch(_){}$('#setLang').value=lang;setDirty=true;applyLang()};
+
+/* settings: theme, language, alias, inbox, LocalSend */
+const mqLight=window.matchMedia('(prefers-color-scheme: light)');
+function applyTheme(pref){themePref=pref;
+ document.documentElement.dataset.theme=pref==='system'?(mqLight.matches?'light':'dark'):pref;
+ $$('#themeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.themeChoice===pref));
+ try{localStorage.setItem('theme',pref)}catch(_){}}
+if(mqLight.addEventListener)mqLight.addEventListener('change',()=>{if(themePref==='system')applyTheme('system')});
+else if(mqLight.addListener)mqLight.addListener(()=>{if(themePref==='system')applyTheme('system')});
+$$('#themeSeg button').forEach(b=>b.onclick=()=>{applyTheme(b.dataset.themeChoice);setDirty=true;setStatus('')});
+$('#setLang').innerHTML=$('#lang').innerHTML;$('#setLang').value=lang;
+$('#setLang').onchange=e=>{lang=e.target.value;try{localStorage.setItem('lang',lang)}catch(_){}$('#lang').value=lang;setDirty=true;applyLang()};
+function setStatus(msg,cls){const el=$('#setStatus');el.textContent=msg;el.className='set-status '+(cls||'mute')}
+$('#t-settings').addEventListener('input',()=>{setDirty=true;setStatus('')});
+$('#t-settings').addEventListener('change',()=>{setDirty=true});
+function syncSettings(st,force){if(!st)return;
+ if(!force&&(setDirty||$('#t-settings').contains(document.activeElement)))return;
+ if(st.theme==='light'||st.theme==='dark'||st.theme==='system')applyTheme(st.theme);
+ if(st.language&&I[st.language]&&st.language!==lang){lang=st.language;try{localStorage.setItem('lang',lang)}catch(_){}$('#lang').value=lang;applyLang()}
+ $('#setLang').value=lang;
+ if(st.alias!==undefined)$('#setAlias').value=st.alias||'';
+ if(st.inbox!==undefined)$('#setInbox').value=st.inbox||'';
+ $('#setLs').checked=!!st.localsend}
+$('#setSave').onclick=async()=>{const btn=$('#setSave');btn.disabled=true;setStatus('…');
+ const body={theme:themePref,language:lang,alias:$('#setAlias').value.trim(),inbox:$('#setInbox').value.trim(),localsend:$('#setLs').checked};
+ setDirty=false;
+ try{const r=await api('/api/settings',body);
+  if(!setDirty&&r.settings)syncSettings(r.settings,true);
+  setStatus(t('set_saved'),'ok');poll()}
+ catch(e){setDirty=true;setStatus(t('error')+': '+e.message,'err')}
+ btn.disabled=false};
+
+/* in-page directory picker */
+let dirCurPath='',dirParent=null;
+async function openDir(path){const pk=$('#dirPicker');pk.classList.remove('hide');$('#dirMsg').textContent='…';
+ try{const r=await api('/api/dirs?path='+encodeURIComponent(path||''));
+  dirCurPath=r.path||'';dirParent=r.parent||null;
+  $('#dirCur').textContent=dirCurPath;$('#dirMsg').textContent='';
+  $('#dirUp').disabled=!dirParent;
+  $('#dirShortcuts').innerHTML=(r.shortcuts||[]).map(x=>`<button type="button" class="sec" data-dir="${esc(x.path)}">${esc(x.name)}</button>`).join('');
+  $('#dirList').innerHTML=(r.dirs||[]).map(x=>`<button type="button" class="sec dir-item" data-dir="${esc(x.path)}" dir="ltr"><span>📁</span><span>${esc(x.name)}</span></button>`).join('')
+   ||`<div class="mute">${t('dir_empty')}</div>`;
+  $$('#dirPicker [data-dir]').forEach(b=>b.onclick=()=>openDir(b.dataset.dir))}
+ catch(e){$('#dirMsg').innerHTML='<span class="err">'+esc(e.message)+'</span>'}}
+$('#browseInbox').onclick=()=>openDir($('#setInbox').value.trim());
+$('#dirUp').onclick=()=>{if(dirParent)openDir(dirParent)};
+$('#dirChoose').onclick=()=>{$('#setInbox').value=dirCurPath;setDirty=true;setStatus('');$('#dirPicker').classList.add('hide')};
+$('#dirClose').onclick=()=>$('#dirPicker').classList.add('hide');
+applyTheme(themePref);
+
+function peerOptions(){const cur=$('#peer').value;let o=`<option value="">${t('choose')}</option>`;
+ for(const d of S.devices||[]){const ep=(d.endpoints||[])[0];let v='',lab=d.alias;
+  if(d.paired){v=d.deviceId;lab+=' ✓'}else if(d.localsendCompatible&&ep){v='ls:'+ep;lab+=' (LocalSend)'}else continue;
+  o+=`<option value="${esc(v)}">${esc(lab)} · ${pres(d)[1]}</option>`}
+ $('#peer').innerHTML=o;if([...$('#peer').options].some(x=>x.value===cur))$('#peer').value=cur}
+function devRow(d,full){const ep=(d.endpoints||[])[0]||'';const[cls,lab]=pres(d);
+ const ls=lastSeen(d);const sub=full?`<span class="mute" dir="ltr">${esc(ep)}</span>`:'';
+ const seen=(cls==='off'&&ls)?`<span class="mute">${t('last_seen')}: ${esc(ls)}</span>`:'';
+ const pair=(!d.paired&&ep)?`<button data-pair="${esc(ep)}">${t('pair')}</button>`:'';
+ const kind=d.paired?`<span class="tag">${t('paired')}</span>`:d.localsendCompatible?`<span class="tag">${t('ls')}</span>`:'';
+ return `<div class="item"><span class="dot ${cls}"></span><span class="n"><b>${esc(d.alias)}</b> ${sub}</span><span class="meta">${seen}<span class="tag ${cls}">${lab}</span>${kind}${pair}</span></div>`}
+function render(){if(!S.device)return;
+ $('#me').textContent=S.device.alias;$('#ips').textContent=(S.ips||[]).map(i=>i+':'+S.device.tcpPort).join('  ·  ');
+ peerOptions();
+ const devs=S.devices||[];
+ $('#sideDevs').innerHTML=devs.map(d=>{const[cls,lab]=pres(d);
+  return `<div class="mini-dev"><span class="dot ${cls}"></span><span class="n">${esc(d.alias)}</span><small>${lab}</small></div>`}).join('')
+  ||`<div class="mute" style="padding:2px 6px">${t('none')}</div>`;
+ $('#devs').innerHTML=devs.map(d=>devRow(d,true)).join('')||`<div class="mute">${t('none')}</div>`;
+ $$('[data-pair]').forEach(b=>b.onclick=async()=>{const c=prompt(t('code_prompt'));if(!c)return;try{const r=await api('/api/pair',{peer:b.dataset.pair,code:c});alert(t('paired_ok')+' '+r.sas);poll()}catch(e){alert(e.message)}});
+ $('#jobs').innerHTML=(S.jobs||[]).slice().reverse().map(j=>`<div class="item"><span class="n">${esc(j.name)}</span><span class="${j.status==='done'?'ok':j.status==='error'?'err':'mute'}">${j.status==='running'?t('running'):j.status==='done'?'✓ '+t('done')+' '+esc(j.message):'✗ '+esc(j.message)}</span></div>`).join('')||`<div class="mute">${t('empty')}</div>`;
+ $('#inboxPath').textContent=S.inboxPath;
+ $('#inbox').innerHTML=(S.inbox||[]).map(f=>{const isTxt=/\.(txt|md|json|csv|log)$/i.test(f.path);
+  return `<div class="item"><span class="n" dir="ltr">${esc(f.path)}</span><span class="meta"><span class="mute">${fmt(f.size)}</span>${isTxt?`<button class="sec" data-copy="${esc(f.path)}">${t('copy')}</button>`:''}<a href="/dl?p=${encodeURIComponent(f.path)}&t=${TOKEN}">${t('download')}</a></span></div>`}).join('')||`<div class="mute">${t('empty')}</div>`;
+ $$('[data-copy]').forEach(b=>b.onclick=async()=>{try{const r=await fetch('/dl?p='+encodeURIComponent(b.dataset.copy)+'&t='+TOKEN);const tx=await r.text();await navigator.clipboard.writeText(tx);b.textContent=t('copied')}catch(e){alert(e.message)}});
+ $('#codebox').classList.toggle('hide',!S.pairCode);$('#code').textContent=S.pairCode||'';
+ $('#sasbox').classList.toggle('hide',!S.sas);if(S.sas)$('#sas').textContent=S.sas.sasCode+' ('+S.sas.peerAlias+')';
+ const w=S.webdrop;$('#wd').classList.toggle('hide',!w);
+ if(w){$('#qr').innerHTML=w.qrSvg;$('#wdurls').innerHTML=w.urls.map(u=>`<div class="item"><code dir="ltr">${esc(u)}</code></div>`).join('');$('#wdexp').textContent=t('expires')+': '+new Date(w.expiresAtUnix*1000).toLocaleTimeString()}
+ $('#drives').innerHTML=(S.drives||[]).map(d=>`<button class="sec" data-d="${esc(d)}" dir="ltr">${esc(d)}</button>`).join('')||'<span class="mute">—</span>';
+ $$('#drives button').forEach(b=>b.onclick=()=>{$('#u_dest').value=b.dataset.d;$('#u_src').value=b.dataset.d});
+ const dg=S.diagnostics||{};$('#diag').textContent=(dg.errors||[]).slice(-6).join('\n')||'OK';
+ $('#ustaged').textContent=staged.length?staged.join(', '):''}
+async function poll(){try{S=await api('/api/state');render();syncSettings(S.settings)}catch(e){$('#me').textContent='…'}}
+
+function upload(files,url,done){for(const f of files){const row=document.createElement('div');row.className='item';row.innerHTML=`<span class="n">${esc(f.name)}</span><span style="width:40%"><div class="bar"><i></i></div></span>`;$('#up').prepend(row);
+ const x=new XMLHttpRequest();x.open('POST',url(f));x.setRequestHeader('X-Token',TOKEN);
+ x.upload.onprogress=e=>{if(e.lengthComputable)row.querySelector('i').style.width=(100*e.loaded/e.total)+'%'};
+ x.onload=()=>{row.querySelector('i').style.width='100%';if(x.status!==200){row.lastChild.innerHTML='<span class="err">'+esc((JSON.parse(x.responseText||'{}').error)||x.status)+'</span>'}else{setTimeout(()=>row.remove(),1500);done&&done(f,JSON.parse(x.responseText))}poll()};
+ x.onerror=()=>{row.lastChild.innerHTML='<span class="err">network</span>'};x.send(f)}}
+function wireDrop(box,input,cb){box.onclick=()=>input.click();input.onchange=()=>{cb([...input.files]);input.value=''};
+ box.ondragover=e=>{e.preventDefault();box.classList.add('over')};box.ondragleave=()=>box.classList.remove('over');
+ box.ondrop=e=>{e.preventDefault();box.classList.remove('over');cb([...e.dataTransfer.files])}}
+function needPeer(){const p=$('#peer').value;if(!p)alert(t('choose'));return p}
+wireDrop($('#dropImg'),$('#fileImg'),fs=>{const p=needPeer();if(!p)return;
+ for(const f of fs){const img=document.createElement('img');img.src=URL.createObjectURL(f);$('#thumbs').prepend(img)}
+ upload(fs,f=>`/api/upload?name=${encodeURIComponent(f.name)}&peer=${encodeURIComponent(p)}&kind=image`)});
+wireDrop($('#drop'),$('#file'),fs=>{const p=needPeer();if(!p)return;upload(fs,f=>`/api/upload?name=${encodeURIComponent(f.name)}&peer=${encodeURIComponent(p)}&kind=file`)});
+wireDrop($('#udrop'),$('#ufile'),fs=>upload(fs,f=>`/api/stage?name=${encodeURIComponent(f.name)}`,f=>{staged.push(f.name);render()}));
+
+/* clipboard slot */
+function setClip(c){clip=c;const prev=$('#clipPrev');prev.classList.toggle('show',!!c);
+ $('#sendClip').disabled=!c;$('#copyClip').disabled=!(c&&c.text);
+ const img=$('#clipImg');
+ if(c&&c.file){img.src=URL.createObjectURL(c.file);img.classList.remove('hide');$('#clipTx').textContent=c.file.name+' · '+fmt(c.file.size)}
+ else{img.classList.add('hide');$('#clipTx').textContent=c?c.text:''}}
+function takePaste(dt){if(!dt)return false;
+ for(const it of dt.items||[]){if(it.kind==='file'){const f=it.getAsFile();if(f){setClip({file:f});return true}}}
+ const tx=dt.getData&&dt.getData('text');if(tx){setClip({text:tx});return true}return false}
+document.addEventListener('paste',e=>{const a=document.activeElement;
+ if(a&&(a.tagName==='TEXTAREA'||a.tagName==='INPUT'))return;
+ if(tab===0&&takePaste(e.clipboardData))e.preventDefault()});
+$('#pasteBtn').onclick=async()=>{try{
+  if(navigator.clipboard&&navigator.clipboard.read){const items=await navigator.clipboard.read();
+   for(const it of items){const imgType=it.types.find(x=>x.startsWith('image/'));
+    if(imgType){const blob=await it.getType(imgType);setClip({file:new File([blob],'clipboard.'+(imgType.split('/')[1]||'png'),{type:imgType})});return}
+    if(it.types.includes('text/plain')){const tx=await (await it.getType('text/plain')).text();if(tx){setClip({text:tx});return}}}}
+  const tx=await navigator.clipboard.readText();if(tx){setClip({text:tx});return}
+  alert(t('clip_empty'))}catch(e){alert(t('clip_empty'))}};
+$('#sendClip').onclick=async()=>{const p=needPeer();if(!p||!clip)return;
+ if(clip.text){try{await api('/api/sendclipboard',{peer:p,text:clip.text});poll()}catch(e){alert(e.message)}}
+ else upload([clip.file],f=>`/api/upload?name=${encodeURIComponent(f.name)}&peer=${encodeURIComponent(p)}&kind=clipboard&mime=${encodeURIComponent(f.type||'application/octet-stream')}`)};
+$('#copyClip').onclick=async()=>{if(clip&&clip.text){await navigator.clipboard.writeText(clip.text);$('#copyClip').textContent=t('copied');setTimeout(()=>$('#copyClip').textContent=t('copy'),1600)}};
+document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='c'&&tab===0&&clip&&clip.text){
+ const a=document.activeElement;if(a&&(a.tagName==='TEXTAREA'||a.tagName==='INPUT'))return;
+ if(!window.getSelection().toString()){navigator.clipboard.writeText(clip.text)}}});
+
+$('#sendtxt').onclick=async()=>{const p=needPeer();if(!p||!$('#txt').value.trim())return;try{await api('/api/sendtext',{peer:p,text:$('#txt').value});$('#txt').value='';poll()}catch(e){alert(e.message)}};
+$('#sendpath').onclick=async()=>{const p=needPeer();if(!p)return;try{await api('/api/sendpath',{peer:p,path:$('#path').value});poll()}catch(e){alert(e.message)}};
+$('#clearjobs').onclick=async()=>{await api('/api/clearjobs',{});poll()};
+$('#openbox').onclick=()=>api('/api/openinbox',{});
+$('#gencode').onclick=async()=>{await api('/api/paircode',{});poll()};$('#offcode').onclick=async()=>{await api('/api/paircode',{off:true});poll()};
+$('#wdstart').onclick=async()=>{try{await api('/api/webdrop',{action:'start',ttlMinutes:15,sharePath:$('#wdshare').value.trim()});poll()}catch(e){alert(e.message)}};$('#wdstop').onclick=async()=>{await api('/api/webdrop',{action:'stop'});poll()};
+$('#refresh').onclick=async()=>{const b=$('#refresh');b.classList.add('spin');$('#rmsg').textContent='…';
+ try{const r=await api('/api/refresh',{});$('#rmsg').textContent=r.found}catch(e){$('#rmsg').textContent=e.message}
+ b.classList.remove('spin');poll()};
+$('#addip').onclick=async()=>{try{await api('/api/addpeer',{ip:$('#ip').value});poll()}catch(e){alert(e.message)}};
+$('#doexport').onclick=async()=>{const o=$('#u_out');o.textContent='…';try{const paths=$('#u_paths').value.split(';').map(s=>s.trim()).filter(Boolean);const r=await api('/api/usb/export',{dest:$('#u_dest').value.trim(),paths,useStaged:staged.length>0,withApp:$('#u_app').checked});staged=[];o.innerHTML=`<span class="ok">✓ ${r.files} ${t('files')} · ${fmt(r.bytes)}</span><br><code dir="ltr">${esc(r.bundle)}</code>`;render()}catch(e){o.innerHTML=`<span class="err">${esc(e.message)}</span>`}};
+$('#doimport').onclick=async()=>{const o=$('#i_out');o.textContent='…';try{const r=await api('/api/usb/import',{src:$('#u_src').value.trim()});o.innerHTML=r.bundles.map(b=>b.skipped?`<div class="mute">${t('skip')}: ${esc(b.id)} <button class="sec" onclick="reimport()">↻</button></div>`:`<div class="${b.errors.length?'err':'ok'}">${b.errors.length?'✗':'✓'} ${t('imported')}: ${b.files} ${t('files')} · ${fmt(b.bytes)}<br><code dir="ltr">${esc(b.savedTo)}</code>${b.errors.map(e=>'<br>'+esc(e)).join('')}</div>`).join('');poll()}catch(e){o.innerHTML=`<span class="err">${esc(e.message)}</span>`}};
+window.reimport=async()=>{const r=await api('/api/usb/import',{src:$('#u_src').value.trim(),force:true});$('#i_out').innerHTML=r.bundles.map(b=>`<div class="ok">✓ ${t('imported')}: ${b.files}</div>`).join('');poll()};
+applyLang();poll();setInterval(poll,2500);
+</script>
+</body>
+</html>

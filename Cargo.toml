@@ -1,0 +1,19 @@
+[workspace]
+members = [
+    "crates/continuum-send-core",
+    "crates/continuum-send-cli",
+    "crates/continuum-share-ffi",
+    "crates/infinity-app",
+]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.85"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
