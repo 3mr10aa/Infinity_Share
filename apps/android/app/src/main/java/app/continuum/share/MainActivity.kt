@@ -132,8 +132,15 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // لو النود مات (إغلاق ذاتي أو الخدمة اتقتلت) نرجّعه: الاستقبال يبقى شغال
         if (NodeHolder.handle == null) TransferService.start(this)
+        // بحث تلقائي عن الأجهزة طول ما إحنا في المقدمة (مفيش حاجة بتشتغل في الخلفية)
+        DiscoveryLoop.start()
         // ورق الحائط بيتغيّر من بره التطبيق — بنقراه تاني كل مرة نرجع للمقدمة
         wallpaperTick.intValue++
+    }
+
+    override fun onPause() {
+        super.onPause()
+        DiscoveryLoop.stop()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -735,6 +742,8 @@ fun Main(
     var jobs by remember { mutableStateOf<List<Job>>(emptyList()) }
     var sas by remember { mutableStateOf<JSONObject?>(null) }
     var alias by remember { mutableStateOf(runCatching { node.alias() }.getOrDefault("")) }
+    // خطأ البحث/قراءة الأجهزة — بيتعرض تحت القائمة بدل ما يضيع في صمت
+    var devError by remember { mutableStateOf("") }
 
     val selected = devices.firstOrNull { it.deviceId == selectedId }
         ?: devices.firstOrNull { it.paired && it.presence == "online-nearby" }
@@ -755,7 +764,8 @@ fun Main(
                 devices = list
                 val s = withContext(Dispatchers.IO) { node.pairingSasJson() }
                 sas = if (s.isBlank() || s == "null") null else JSONObject(s)
-            }
+                if (devError.isNotEmpty()) devError = ""
+            }.onFailure { devError = it.message ?: it.toString() }
             delay(3000)
         }
     }
@@ -861,7 +871,7 @@ fun Main(
                 when (activeTab) {
                     0 -> SendTab(g, lang, devices, selected, { selectedId = it }, shared, ::sendItems, jobs)
                     1 -> ReceiveTab(g, lang, node)
-                    2 -> DevicesTab(g, lang, node, devices, selected, { selectedId = it }, sas, ::refresh) { status = it }
+                    2 -> DevicesTab(g, lang, node, devices, selected, { selectedId = it }, sas, devError, ::refresh) { status = it }
                     else -> SettingsTab(
                         g, lang, setLang, themePref, setTheme, node, alias,
                         setAliasUi = { alias = it },
@@ -1566,7 +1576,7 @@ fun ReceiveTab(g: Glass, lang: String, node: NodeHandle) {
 fun DevicesTab(
     g: Glass, lang: String, node: NodeHandle, devices: List<Device>,
     selected: Device?, onSelect: (String) -> Unit, sas: JSONObject?,
-    refresh: () -> Unit, setStatus: (String) -> Unit
+    devError: String, refresh: () -> Unit, setStatus: (String) -> Unit
 ) {
     fun t(k: String) = Strings.t(lang, k)
     val scope = rememberCoroutineScope()
@@ -1620,6 +1630,11 @@ fun DevicesTab(
                 }
                 Spacer(Modifier.height(10.dp))
                 if (devices.isEmpty()) Text(t("noDevices"), color = g.mute)
+                val issue = devError.ifBlank { DiscoveryLoop.lastError }
+                if (issue.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(t("discoveryIssue") + ": " + issue, color = g.mute, fontSize = 12.sp)
+                }
                 devices.forEach { d ->
                     DeviceRow(g, lang, d, selected?.deviceId == d.deviceId, { onSelect(d.deviceId) }) {
                         if (!d.paired && d.endpoint != null && !d.localsend) {

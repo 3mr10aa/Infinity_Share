@@ -870,6 +870,20 @@ impl Node {
 
     /// Refresh abstraction used by future UI: re-runs every discovery stage
     /// and returns both devices and diagnostics explaining empty results.
+    /// آخر عنوان IPv4 لكل جهاز شفناه — بنوسّع بيه فحص الشبكة بدل ما نعتمد على
+    /// شبكة الإنترفيس الحالية بس.
+    fn last_seen_peer_ips(&self) -> Vec<Ipv4Addr> {
+        self.observations
+            .lock()
+            .unwrap()
+            .values()
+            .filter_map(|d| match d.endpoint.ip() {
+                IpAddr::V4(ip) if !ip.is_loopback() && !ip.is_unspecified() => Some(ip),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn recent_observations(&self, started: u64) -> Vec<ObservedDevice> {
         self.observations
             .lock()
@@ -1092,11 +1106,22 @@ impl Node {
         // staged scan. Stage 2 (below) is the subnet fallback.
         let stage1 = Duration::from_millis(350).min(wait);
         thread::sleep(stage1);
-        let targets = if self.recent_observations(started).is_empty() {
+        let mut targets = if self.recent_observations(started).is_empty() {
             subnet_probe_targets(&list_interfaces(), 512)
         } else {
             vec![Ipv4Addr::LOCALHOST]
         };
+        // شبكة آخر جهاز شفناه: العنوان بيتغيّر مع الـDHCP، والإنترفيس الحالي ممكن
+        // يكون شبكة تانية خالص — فالفحص بيمشي على الـ/24 بتاعه كمان.
+        for peer in self.last_seen_peer_ips().into_iter().take(4) {
+            let base = u32::from(peer) & 0xffff_ff00;
+            for host in 1..=254u32 {
+                let ip = Ipv4Addr::from(base | host);
+                if !targets.contains(&ip) {
+                    targets.push(ip);
+                }
+            }
+        }
         if let Some(socket) = self.discovery_socket.lock().unwrap().clone() {
             let probe = Announcement::new(&self.identity, self.tcp_port(), "probe")?;
             let bytes = serde_json::to_vec(&probe)?;
