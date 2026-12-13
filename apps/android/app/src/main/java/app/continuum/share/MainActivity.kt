@@ -1508,7 +1508,7 @@ fun ReceiveTab(g: Glass, lang: String, node: NodeHandle) {
     fun t(k: String) = Strings.t(lang, k)
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var files by remember { mutableStateOf<List<File>>(emptyList()) }
+    var files by remember { mutableStateOf<List<InboxSaver.Saved>>(emptyList()) }
     var inboxPath by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     // الحالة بقت على مستوى التطبيق: مش بتضيع لما تبدّل تبويب
@@ -1519,8 +1519,16 @@ fun ReceiveTab(g: Glass, lang: String, node: NodeHandle) {
             runCatching {
                 inboxPath = withContext(Dispatchers.IO) { node.inboxPath() }
                 files = withContext(Dispatchers.IO) {
-                    File(inboxPath).walkTopDown().filter { it.isFile }
-                        .sortedByDescending { it.lastModified() }.take(100).toList()
+                    val inbox = File(inboxPath)
+                    // السجل قبل النسخ، بعدين نسخة في Downloads/Infinity (الأصل بيفضل)
+                    TransferLog.syncInbox(ctx, inbox)
+                    InboxSaver.sync(ctx, inbox)
+                    val saved = InboxSaver.received(ctx)
+                    if (saved.isNotEmpty()) saved.take(100)
+                    else inbox.listFiles()?.filter { it.isFile }
+                        ?.sortedByDescending { it.lastModified() }?.take(100)
+                        ?.map { InboxSaver.Saved(it.name, it.length(), it.lastModified(), file = it) }
+                        ?: emptyList()
                 }
             }
             delay(3000)
@@ -1544,9 +1552,13 @@ fun ReceiveTab(g: Glass, lang: String, node: NodeHandle) {
                     }, Modifier.fillMaxWidth()) { Text(t("start")) }
                 } else {
                     val bmp = remember(wd.toString()) { qrBitmap(wd.optString("qr_svg").ifEmpty { wd.optString("qrSvg") }) }
-                    if (bmp != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Image(bmp.asImageBitmap(), null,
-                            Modifier.size(220.dp).clip(RoundedCornerShape(18.dp)))
+                    if (bmp != null) {
+                        // ارتفاع ثابت للـQR عشان مايركبش على النص اللي تحته
+                        Box(Modifier.fillMaxWidth().height(228.dp), contentAlignment = Alignment.Center) {
+                            Image(bmp.asImageBitmap(), null,
+                                Modifier.size(220.dp).clip(RoundedCornerShape(18.dp)))
+                        }
+                        Spacer(Modifier.height(6.dp))
                     }
                     val urls = wd.optJSONArray("urls")
                     if (urls != null) for (i in 0 until urls.length()) {
@@ -1578,31 +1590,40 @@ fun ReceiveTab(g: Glass, lang: String, node: NodeHandle) {
         item {
             GlassCard(g, Modifier.fillMaxWidth()) {
                 Text(t("inbox"), color = g.ink, fontWeight = FontWeight.Bold)
-                Text(inboxPath, color = g.mute, fontSize = 11.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(8.dp))
                 if (files.isEmpty()) Text(t("inboxEmpty"), color = g.mute)
-                files.forEach { file ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                files.forEach { f ->
+                    // الصورة في عمودها، والنص بياخد مساحته — مفيش مسار ومفيش تداخل
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        val bmp = if (isImageName(file.name)) remember(file.path) { thumbFile(file, 160) } else null
-                        if (bmp != null) Image(
-                            bmp.asImageBitmap(), null,
-                            Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)),
+                        val thumb = if (InboxSaver.isImage(f.name)) remember(f.uri, f.file) {
+                            f.uri?.let { InboxSaver.thumb(ctx, it, 160) }
+                        } else null
+                        if (thumb != null) Image(
+                            thumb.asImageBitmap(), null,
+                            Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)),
                             contentScale = ContentScale.Crop
                         ) else Box(
-                            Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(g.panelStrong),
+                            Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(g.panelStrong),
                             contentAlignment = Alignment.Center
-                        ) { Text("🗂") }
+                        ) { Text("🗂", fontSize = 16.sp) }
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(file.name, color = g.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(fmtSize(file.length(), lang) + " · " + fmtStamp(file.lastModified(), lang, "dd/MM HH:mm"),
-                                color = g.mute, fontSize = 12.sp)
+                            Text(f.name, color = g.ink, fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                InboxSaver.fmtBytes(f.size, lang) + " · " +
+                                    fmtStamp(f.at, lang, "dd/MM HH:mm"),
+                                color = g.mute, fontSize = 11.5.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        TextButton(onClick = { runCatching { openFile(ctx, file) }
-                            .onFailure { note = it.message ?: "" } }) { Text(t("open")) }
-                        TextButton(onClick = { runCatching { shareFile(ctx, file) } }) { Text(t("share")) }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { InboxSaver.open(ctx, f) }) { Text(t("open"), fontSize = 12.sp) }
+                        TextButton(onClick = { InboxSaver.showInFolder(ctx) }) { Text(t("showInFolder"), fontSize = 12.sp) }
+                        TextButton(onClick = { InboxSaver.share(ctx, f) }) { Text(t("share"), fontSize = 12.sp) }
                     }
                 }
             }
