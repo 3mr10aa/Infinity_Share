@@ -139,6 +139,8 @@ class MainActivity : ComponentActivity() {
         QuickShareBle.start(this)
         // المفضلة: بتتقري من التفضيلات مرة كل دخول عشان النجمة تبان صح
         Favorites.load(this)
+        // سجل التحويلات: بيتحمّل من التخزين عشان يفضل بعد قفل التطبيق
+        TransferLog.load(this)
         // ورق الحائط بيتغيّر من بره التطبيق — بنقراه تاني كل مرة نرجع للمقدمة
         wallpaperTick.intValue++
     }
@@ -803,7 +805,7 @@ fun Main(
         if (dev == null || dev.sendTarget == null) { status = t("chooseDevice"); return }
         val target = dev.sendTarget!!
         items.forEach { item ->
-            val job = addJob(item.name)
+            val job = addJob(TransferLog.prettyName(item.name))
             IdleShutdown.transferStarted()
             scope.launch {
                 // finally: حتى لو الكوروتين اتلغى (الشاشة قفلت)، العدّاد يرجع صفر
@@ -837,6 +839,14 @@ fun Main(
                     // مفيش جوب يفضل «جارٍ» للأبد: أي خروج — نجاح أو فشل أو إلغاء — بيقفل الحالة
                     if (job.status == "running") job.status = "error"
                     updateJob(job)
+                    // السجل: الاسم اللي المستخدم شافه، والحجم، والاتجاه، والحالة
+                    TransferLog.add(
+                        ctx,
+                        item.name,
+                        (item as? SendItem.FileItem)?.file?.length() ?: 0L,
+                        sent = true,
+                        ok = job.status == "done",
+                    )
                     }
                 } finally {
                     IdleShutdown.transferFinished()
@@ -1446,7 +1456,7 @@ fun SendTab(
                 Text(note, color = g.mute, fontSize = 13.sp)
             }
                 }
-                "jobs" -> if (jobs.isNotEmpty()) item(key = "jobs") {
+                "jobs" -> if (jobs.isNotEmpty() || TransferLog.entries.isNotEmpty()) item(key = "jobs") {
             GlassCard(g, Modifier.fillMaxWidth(), onDragEnd = { dy -> moveCardTo("jobs", dy) }, onMeasured = { sz -> cardHeights["jobs"] = sz.height }) {
                 Text(t("jobs"), color = g.ink, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
@@ -1480,6 +1490,10 @@ fun SendTab(
                             Text(job.detail, color = g.mute, fontSize = 12.sp,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
+                }
+                // سجل التحويلات المكتملة — بيفضل بعد ما التطبيق يقفل
+                TransferLogSection(g, lang, TransferLog.entries) { id ->
+                    TransferLog.remove(ctx, id)
                 }
             }
                 }
