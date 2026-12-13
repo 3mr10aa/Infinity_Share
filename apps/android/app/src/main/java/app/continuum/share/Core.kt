@@ -48,7 +48,7 @@ object NodeHolder {
     fun init(ctx: Context): NodeHandle {
         handle?.let { return it }
         val dataDir = File(ctx.filesDir, "continuum-share").apply { mkdirs() }
-        val alias = Prefs.alias(ctx) ?: (android.os.Build.MODEL ?: "Android")
+        val alias = Prefs.alias(ctx) ?: "Infinity"
         val inbox = Prefs.inbox(ctx) ?: defaultInbox(ctx).absolutePath
         File(inbox).mkdirs()
         val h = NodeHandle(dataDir.absolutePath, alias, inbox, Prefs.acceptLocalSend(ctx))
@@ -192,6 +192,14 @@ fun isImageName(name: String) = name.lowercase().let {
 
 /* الأرقام بلغة الواجهة: عربي = أرقام هندية (٠١٢٣٤٥٦٧٨٩)، إنجليزي = لاتينية.
    التنسيق بـNumberFormat على الـLocale نفسها، مش بخط ثابت. */
+/* أرقام هندية جوه النص العربي؛ المعرّفات اللي بتتنسخ (IP/مسار/إصدار) تفضل لاتيني */
+fun arDigits(s: String): String {
+    val m = "٠١٢٣٤٥٦٧٨٩"
+    return s.map { if (it in '0'..'9') m[it - '0'] else it }.joinToString("")
+}
+
+fun locNum(s: String, lang: String) = if (lang == "ar") arDigits(s) else s
+
 fun loc(lang: String) = if (lang == "ar") Locale("ar", "EG") else Locale.US
 
 fun fmtNum(v: Double, lang: String, decimals: Int = 1): String =

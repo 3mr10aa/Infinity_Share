@@ -1,3 +1,4 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package app.continuum.share
 
 import android.Manifest
@@ -7,6 +8,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import androidx.core.view.WindowCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -36,6 +38,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -44,12 +47,16 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -57,6 +64,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -80,6 +88,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // edge-to-edge: الخلفية بترسم لحد حواف الشاشة الفيزيائية، والمحتوى بس هو اللي بياخد الـinsets
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
@@ -173,9 +189,86 @@ fun enterModifier(index: Int): Modifier {
     return Modifier.graphicsLayer { alpha = a; translationY = ty }
 }
 
+/* ---------- سطح زجاج حيّ: ضوء بيتحرك ببطء، والألواح بتنكسر عليه ---------- */
+val LocalLightPhase = androidx.compose.runtime.compositionLocalOf { 0f }
+
+fun androidx.compose.ui.graphics.drawscope.DrawScope.lightField(
+    phase: Float, ox: Float, oy: Float, dark: Boolean
+) {
+    val w = size.width
+    val h = size.height
+    val span = maxOf(w, h)
+    // هالتان ناعمتان بتتحرك ببطء في مساحة الشاشة
+    val c1 = Offset(w * (0.12f + 0.52f * phase) - ox, h * (0.06f + 0.30f * phase) - oy)
+    val r1 = span * 0.95f
+    drawCircle(
+        brush = Brush.radialGradient(
+            listOf(Color.White.copy(alpha = if (dark) 0.085f else 0.85f), Color.Transparent),
+            center = c1, radius = r1
+        ),
+        radius = r1, center = c1
+    )
+    val c2 = Offset(w * (0.88f - 0.42f * phase) - ox, h * (0.78f - 0.26f * phase) - oy)
+    val r2 = span * 0.7f
+    drawCircle(
+        brush = Brush.radialGradient(
+            listOf(Color.White.copy(alpha = if (dark) 0.045f else 0.55f), Color.Transparent),
+            center = c2, radius = r2
+        ),
+        radius = r2, center = c2
+    )
+}
+
 @Composable
-fun GlassCard(g: Glass, modifier: Modifier = Modifier, tint: Color? = null, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(26.dp)
+fun SlotGlyph(kind: String, tint: Color, size: Dp = 20.dp) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val sw = w * 0.085f
+        val cap = androidx.compose.ui.graphics.StrokeCap.Round
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+            width = sw, cap = cap, join = androidx.compose.ui.graphics.StrokeJoin.Round
+        )
+        when (kind) {
+            "text" -> {
+                drawLine(tint, Offset(w * 0.26f, h * 0.74f), Offset(w * 0.72f, h * 0.26f), sw, cap)
+                drawLine(tint, Offset(w * 0.22f, h * 0.80f), Offset(w * 0.40f, h * 0.74f), sw * 0.9f, cap)
+            }
+            "clipboard" -> {
+                drawRoundRect(tint, topLeft = Offset(w * 0.22f, h * 0.18f),
+                    size = androidx.compose.ui.geometry.Size(w * 0.56f, h * 0.68f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.10f), style = stroke)
+                drawRoundRect(tint, topLeft = Offset(w * 0.36f, h * 0.08f),
+                    size = androidx.compose.ui.geometry.Size(w * 0.28f, h * 0.14f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.05f), style = stroke)
+            }
+            "files" -> {
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.16f, h * 0.30f)
+                    lineTo(w * 0.44f, h * 0.30f)
+                    lineTo(w * 0.53f, h * 0.41f)
+                    lineTo(w * 0.84f, h * 0.41f)
+                    lineTo(w * 0.84f, h * 0.82f)
+                    lineTo(w * 0.16f, h * 0.82f)
+                    close()
+                }
+                drawPath(path, tint, style = stroke)
+            }
+            else -> {
+                drawRoundRect(tint, topLeft = Offset(w * 0.14f, h * 0.22f),
+                    size = androidx.compose.ui.geometry.Size(w * 0.72f, h * 0.56f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.10f), style = stroke)
+                drawCircle(tint, radius = w * 0.055f, center = Offset(w * 0.34f, h * 0.40f))
+                drawLine(tint, Offset(w * 0.20f, h * 0.70f), Offset(w * 0.44f, h * 0.48f), sw, cap)
+                drawLine(tint, Offset(w * 0.44f, h * 0.48f), Offset(w * 0.66f, h * 0.68f), sw, cap)
+            }
+        }
+    }
+}
+
+@Composable
+fun GlassCard(g: Glass, modifier: Modifier = Modifier, tint: Color? = null, strong: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(28.dp)
     val seq = LocalSeq.current
     val idx = remember { seq.next() }
     val motion = LocalMotion.current
@@ -183,40 +276,80 @@ fun GlassCard(g: Glass, modifier: Modifier = Modifier, tint: Color? = null, cont
     val tr = rememberInfiniteTransition(label = "sheen")
     val sweep by tr.animateFloat(
         initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(11000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(13000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "sheen-x"
     )
+    val lightPhase = LocalLightPhase.current
+    var pos by remember { mutableStateOf(Offset.Zero) }
     Box(
         modifier.then(enter)
-            .shadow(10.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.14f), spotColor = g.cyan.copy(alpha = 0.04f))
+            .onGloballyPositioned { pos = it.positionInWindow() }
+            .shadow(22.dp, shape, clip = false,
+                ambientColor = Color.Black.copy(alpha = if (g.dark) 0.45f else 0.10f),
+                spotColor = Color.Black.copy(alpha = if (g.dark) 0.30f else 0.06f))
             .clip(shape)
+            // زجاج حقيقي: شفافية متدرجة رقيقة، مفيش تعبئة معتمة ومفيش لون
             .background(
-                Brush.linearGradient(
-                    if (tint != null) listOf(
-                        tint.copy(alpha = if (g.dark) 0.10f else 0.07f),
-                        g.panel,
-                        g.panelStrong.copy(alpha = 0.55f)
-                    ) else listOf(g.panelStrong.copy(alpha = 0.72f), g.panel)
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (g.dark) 0.085f else 0.72f),
+                        Color.White.copy(alpha = if (g.dark) 0.035f else 0.45f),
+                        Color.White.copy(alpha = if (g.dark) 0.055f else 0.55f)
+                    )
                 )
             )
-            .border(1.dp, Brush.linearGradient(listOf(
-                Color.White.copy(alpha = if (g.dark) 0.22f else 0.45f),
-                g.cyan.copy(alpha = if (g.dark) 0.16f else 0.10f),
-                g.violet.copy(alpha = if (g.dark) 0.18f else 0.08f)
-            )), shape)
+            // الحافة: انكسار ضوء رفيع مش خط
+            .border(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (g.dark) 0.34f else 0.95f),
+                        Color.White.copy(alpha = if (g.dark) 0.05f else 0.30f),
+                        Color.White.copy(alpha = if (g.dark) 0.20f else 0.70f)
+                    )
+                ),
+                shape
+            )
     ) {
+        // انكسار حقيقي: نسخة من الضوء اللي ورا اللوح، مموّهة ومزاحة شوية، مقصوصة على شكل اللوح
+        Box(
+            Modifier.matchParentSize().clip(shape)
+                .blur(if (strong) 46.dp else 30.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
+        ) {
+            Canvas(Modifier.matchParentSize()) {
+                val f = if (strong) 1.14f else 0.92f
+                lightField(lightPhase, pos.x * f, pos.y * f, g.dark)
+                if (strong) {
+                    // لمعة إضافية على اللوح المميز عشان مايبقاش مسطّح
+                    val w = size.width
+                    val h = size.height
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            listOf(Color.White.copy(alpha = if (g.dark) 0.07f else 0.5f), Color.Transparent),
+                            center = Offset(w * 0.25f, h * 0.15f), radius = maxOf(w, h) * 0.7f
+                        ),
+                        radius = maxOf(w, h) * 0.7f, center = Offset(w * 0.25f, h * 0.15f)
+                    )
+                }
+            }
+        }
         if (motion) {
-            val x = -420f + 1100f * sweep
+            // لمعة دائرية ناعمة بتتحرك — مش شريط بيعمل خط
+            val cx = -260f + 1200f * sweep
             Box(
                 Modifier.matchParentSize().background(
-                    Brush.linearGradient(
-                        listOf(Color.Transparent, Color.White.copy(alpha = if (g.dark) 0.055f else 0.34f), Color.Transparent),
-                        start = Offset(x, -80f), end = Offset(x + 260f, 520f)
+                    Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (g.dark) 0.055f else 0.45f),
+                            Color.Transparent
+                        ),
+                        center = Offset(cx, -120f),
+                        radius = 520f
                     )
                 )
             )
         }
-        Column(Modifier.padding(16.dp), content = content)
+        Column(Modifier.padding(18.dp), content = content)
     }
 }
 
@@ -241,25 +374,9 @@ fun LiquidBackdrop(g: Glass, modifier: Modifier = Modifier) {
     Canvas(modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
-        drawRect(Brush.linearGradient(colors = g.bg, start = Offset(0f, 0f), end = Offset(w * 0.28f, h)))
-        // هالة علوية خفيفة جداً
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color.White.copy(alpha = if (g.dark) 0.05f else 0.75f), Color.Transparent),
-                center = Offset(w * 0.78f, -h * 0.12f), radius = w * 0.95f
-            ),
-            radius = w * 0.95f, center = Offset(w * 0.78f, -h * 0.12f)
-        )
-        // شعاع ضوء واحد هادي، بيتحرك بالكاد عشان الزجاج يلقط انعكاس
-        val beamY = h * (0.16f + 0.03f * phase)
-        drawLine(
-            brush = Brush.linearGradient(
-                listOf(Color.Transparent, Color.White.copy(alpha = if (g.dark) 0.09f else 0.5f), Color.Transparent),
-                start = Offset(0f, beamY), end = Offset(w, beamY + h * 0.2f)
-            ),
-            start = Offset(-w * 0.25f, beamY), end = Offset(w * 1.25f, beamY + h * 0.2f),
-            strokeWidth = 2.4f
-        )
+        // أسود صافي 100% — الضوء الحيّ بيعيش جوه الألواح بس
+        if (g.dark) drawRect(Color.Black)
+        else drawRect(Brush.linearGradient(colors = g.bg, start = Offset(0f, 0f), end = Offset(w * 0.28f, h)))
     }
 }
 
@@ -280,7 +397,34 @@ fun App(shared: MutableList<SharedItem>) {
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides if (lang == "ar") LayoutDirection.Rtl else LayoutDirection.Ltr) {
-        MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
+        // لوحة محايدة: فضي/فحمي بدل ألوان Material الافتراضية (البنفسجي والأزرق)
+        val silver = if (dark) Color(0xFFE8EBF1) else Color(0xFF16202E)
+        val onSilver = if (dark) Color(0xFF0B0D11) else Color(0xFFFFFFFF)
+        val scheme = if (dark) darkColorScheme(
+            primary = silver, onPrimary = onSilver, secondary = silver, onSecondary = onSilver,
+            surface = Color(0xFF12141A), onSurface = g.ink,
+            background = Color(0xFF08090C), onBackground = g.ink,
+            surfaceVariant = Color(0xFF1A1D24), onSurfaceVariant = g.mute,
+            outline = Color(0xFF3A3F49), primaryContainer = Color(0xFF23262D), onPrimaryContainer = g.ink
+        ) else lightColorScheme(
+            primary = silver, onPrimary = onSilver, secondary = silver, onSecondary = onSilver,
+            surface = Color(0xFFF7F8FA), onSurface = g.ink,
+            background = Color(0xFFF1F3F7), onBackground = g.ink,
+            surfaceVariant = Color(0xFFEDEFF3), onSurfaceVariant = g.mute,
+            outline = Color(0xFFC8CEDA), primaryContainer = Color(0xFFE9ECF1), onPrimaryContainer = g.ink
+        )
+        MaterialTheme(colorScheme = scheme) {
+            val lightT = rememberInfiniteTransition(label = "living-light")
+            val lightPhase by lightT.animateFloat(
+                initialValue = 0f, targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(28000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                label = "living-light-phase"
+            )
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.material3.LocalTextStyle provides
+                    androidx.compose.material3.LocalTextStyle.current.copy(fontFamily = appFont(lang)),
+                LocalLightPhase provides lightPhase
+            ) {
             Box(Modifier.fillMaxSize().background(Brush.linearGradient(g.bg))) {
                 LiquidBackdrop(g)
                 val n = node
@@ -305,6 +449,7 @@ fun App(shared: MutableList<SharedItem>) {
             }
         }
     }
+            }
 }
 
 @Composable
@@ -406,49 +551,32 @@ fun Main(
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
+    Column(
+        Modifier.fillMaxSize()
+            .statusBarsPadding()
+            .displayCutoutPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp)
+    ) {
         // Floating identity header: a layered glass surface shared across all tabs.
-        GlassCard(g, Modifier.fillMaxWidth(), g.teal) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    Modifier.size(54.dp).clip(RoundedCornerShape(18.dp))
-                        .background(Brush.linearGradient(listOf(g.cyan.copy(alpha = .22f), g.violet.copy(alpha = .20f))))
-                        .border(1.dp, Color.White.copy(alpha = .20f), RoundedCornerShape(18.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(painterResource(R.drawable.app_icon), null, Modifier.size(43.dp))
-                }
-                Spacer(Modifier.width(13.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(alias.ifEmpty { t("thisDevice") }, color = g.ink, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(t("receivingOn"), color = g.mute, fontSize = 12.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(5.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(g.ok))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (devices.any { it.presence == "online-nearby" }) t("nearbyOnline") else t("thisDevice"),
-                            color = g.mute, fontSize = 10.sp)
-                    }
-                }
-                IconButton(onClick = { refresh() }) {
-                    Box(Modifier.size(38.dp).clip(CircleShape).background(g.panelStrong)
-                        .border(1.dp, Color.White.copy(alpha = .12f), CircleShape), contentAlignment = Alignment.Center) {
-                        Text("↻", color = g.cyan, fontSize = 22.sp)
-                    }
-                }
-            }
-        }
+        
         if (status.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             Text(status, color = g.mute, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp))
         }
 
+        var refreshing by remember { mutableStateOf(false) }
         Box(Modifier.weight(1f).padding(top = 10.dp)) {
             val seq = remember(tab) { CardSeq() }
+            androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = {
+                    refreshing = true
+                    refresh()
+                    scope.launch { kotlinx.coroutines.delay(900); refreshing = false }
+                },
+                modifier = Modifier.fillMaxSize()
+            ) {
             AnimatedContent(targetState = tab, label = "workspace-tab", transitionSpec = {
                 (androidx.compose.animation.slideInVertically(
                     animationSpec = spring(dampingRatio = 0.85f, stiffness = 360f), initialOffsetY = { it / 14 }
@@ -464,37 +592,100 @@ fun Main(
                 }
                 }
             }
+            }
         }
 
-        // Floating glass bottom nav
-        Row(
-            Modifier.fillMaxWidth().padding(bottom = 18.dp, top = 8.dp)
-                .shadow(12.dp, RoundedCornerShape(28.dp), clip = false, ambientColor = Color.Black.copy(alpha = 0.14f))
-                .clip(RoundedCornerShape(28.dp))
-                .background(Brush.linearGradient(listOf(g.panelStrong, g.panel, g.panelStrong)))
-                .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.22f), g.cyan.copy(alpha = 0.10f), g.violet.copy(alpha = 0.16f))), RoundedCornerShape(28.dp))
-                .padding(6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            listOf("send" to "⇪", "receive" to "⇩", "devices" to "◉", "settings" to "⚙")
-                .forEachIndexed { i, (key, icon) ->
-                    val on = tab == i
-                    val navTint by animateColorAsState(
-                        targetValue = if (on) g.cyan.copy(alpha = if (g.dark) 0.22f else 0.16f) else Color.Transparent,
-                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 520f), label = "nav-glass-$i"
+        // شريط سفلي زجاجي: عدسة شفافة بتنزلق بين التابات بدل تعبئة ثابتة
+        var navPos by remember { mutableStateOf(Offset.Zero) }
+        Box(
+            Modifier.fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 18.dp, top = 8.dp)
+                .onGloballyPositioned { navPos = it.positionInWindow() }
+                .shadow(18.dp, RoundedCornerShape(30.dp), clip = false,
+                    ambientColor = Color.Black.copy(alpha = 0.35f), spotColor = Color.Black.copy(alpha = 0.25f))
+                .clip(RoundedCornerShape(30.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (g.dark) 0.075f else 0.85f),
+                            Color.White.copy(alpha = if (g.dark) 0.03f else 0.55f)
+                        )
                     )
-                    val (navSrc, navPress) = pressScale()
-                    Column(
-                        Modifier.weight(1f).then(navPress).clip(RoundedCornerShape(22.dp))
-                            .background(navTint)
-                            .clickable(interactionSource = navSrc, indication = null) { tab = i }.padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(icon, color = if (on) g.cyan else g.mute, fontSize = 18.sp)
-                        Text(t(key), color = if (on) g.ink else g.mute, fontSize = 12.sp,
-                            fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+                )
+                .border(
+                    1.dp,
+                    Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (g.dark) 0.30f else 0.95f),
+                            Color.White.copy(alpha = if (g.dark) 0.06f else 0.35f),
+                            Color.White.copy(alpha = if (g.dark) 0.20f else 0.7f)
+                        )
+                    ),
+                    RoundedCornerShape(30.dp)
+                )
+                .padding(6.dp)
+        ) {
+            // نفس انكسار الضوء الحيّ على الشريط السفلي
+            Box(
+                Modifier.matchParentSize().clip(RoundedCornerShape(30.dp))
+                    .blur(26.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
+            ) {
+                val navPhase = LocalLightPhase.current
+                Canvas(Modifier.matchParentSize()) {
+                    lightField(navPhase, navPos.x * 0.92f, navPos.y * 0.92f, g.dark)
+                }
+            }
+            val navItems = listOf("send" to "\u21E7", "receive" to "\u21E9", "devices" to "\u25C9", "settings" to "\u2699")
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val itemW = maxWidth / navItems.size
+                val target = itemW * tab
+                val lensX by animateDpAsState(
+                    targetValue = target,
+                    animationSpec = spring(dampingRatio = 0.68f, stiffness = 420f),
+                    label = "nav-lens-x"
+                )
+                // العدسة: لمعة ناعمة بحواف منكسرة، مش تعبئة لون
+                Box(
+                    Modifier.offset(x = lensX).width(itemW).height(58.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(
+                            Brush.radialGradient(
+                                listOf(
+                                    Color.White.copy(alpha = if (g.dark) 0.20f else 0.95f),
+                                    Color.White.copy(alpha = if (g.dark) 0.07f else 0.55f)
+                                )
+                            )
+                        )
+                        .border(
+                            1.dp,
+                            Brush.linearGradient(
+                                listOf(
+                                    Color.White.copy(alpha = if (g.dark) 0.45f else 1f),
+                                    Color.White.copy(alpha = if (g.dark) 0.10f else 0.5f)
+                                )
+                            ),
+                            RoundedCornerShape(24.dp)
+                        )
+                )
+                Row(Modifier.fillMaxWidth().height(58.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    navItems.forEachIndexed { i, (key, icon) ->
+                        val on = tab == i
+                        val (nSrc, nPress) = pressScale()
+                        Column(
+                            Modifier.weight(1f).then(nPress).fillMaxHeight()
+                                .clip(RoundedCornerShape(24.dp))
+                                .clickable(interactionSource = nSrc, indication = null) { tab = i },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(icon, color = if (on) g.ink else g.mute, fontSize = 17.sp)
+                            Text(t(key), color = if (on) g.ink else g.mute, fontSize = 11.5.sp,
+                                fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                        }
                     }
                 }
+            }
         }
     }
 }
@@ -571,6 +762,7 @@ fun SendTab(
     var clipImage by remember { mutableStateOf<Uri?>(null) }
     var pickedImages by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var note by remember { mutableStateOf("") }
+    var peerMenu by remember { mutableStateOf(false) }
 
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetMultipleContents()
@@ -596,52 +788,78 @@ fun SendTab(
 
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
-            GlassCard(g, Modifier.fillMaxWidth()) {
-                Text(t("sendTo"), color = g.mute, fontSize = 13.sp)
+            GlassCard(g, Modifier.fillMaxWidth(), strong = true) {
+                Text(t("sendTo"), color = g.mute, fontSize = 12.5.sp)
                 Spacer(Modifier.height(8.dp))
+                val cur = selected
                 if (devices.isEmpty()) {
-                    Text(t("noDevices"), color = g.mute, fontSize = 13.sp)
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(9.dp).clip(CircleShape).background(g.mute.copy(alpha = 0.4f)))
+                        Spacer(Modifier.width(11.dp))
+                        Text(t("devices"), color = g.mute, fontSize = 14.sp)
+                        Spacer(Modifier.weight(1f))
+                        Text("\u21E7", color = g.mute.copy(alpha = 0.6f), fontSize = 14.sp)
+                    }
                 } else {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        items(devices) { d ->
-                            val active = selected?.deviceId == d.deviceId
-                            Column(
-                                Modifier.widthIn(min = 112.dp, max = 150.dp)
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(if (active) g.cyan.copy(alpha = 0.17f) else g.panel)
-                                    .border(
-                                        1.dp,
-                                        if (active) g.cyan.copy(alpha = 0.65f) else g.line,
-                                        RoundedCornerShape(20.dp)
-                                    )
-                                    .clickable { onSelect(d.deviceId) }
-                                    .padding(horizontal = 13.dp, vertical = 12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
+                    Box(Modifier.fillMaxWidth()) {
+                        val (pSrc, pPress) = pressScale()
+                        Row(
+                            Modifier.fillMaxWidth().then(pPress).clip(RoundedCornerShape(18.dp))
+                                .background(Color.White.copy(alpha = if (g.dark) 0.06f else 0.55f))
+                                .border(1.dp, Color.White.copy(alpha = if (g.dark) 0.18f else 0.85f), RoundedCornerShape(18.dp))
+                                .clickable(interactionSource = pSrc, indication = null) { peerMenu = true }
+                                .padding(horizontal = 14.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(Modifier.size(9.dp).clip(CircleShape).background(
+                                when (cur?.presence) {
+                                    "online-nearby" -> g.ok
+                                    "online-remote" -> g.ink.copy(alpha = 0.75f)
+                                    "nearby-unpaired" -> g.rose
+                                    else -> g.mute.copy(alpha = 0.55f)
+                                }
+                            ))
+                            Spacer(Modifier.width(11.dp))
+                            Column(Modifier.weight(1f)) {
                                 Text(
-                                    d.alias.ifBlank { d.deviceId.take(8) },
-                                    color = g.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                    cur?.alias?.ifBlank { cur.deviceId.take(8) } ?: t("chooseDevice"),
+                                    color = g.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(Modifier.height(5.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.size(6.dp).clip(CircleShape).background(
-                                        if (d.presence == "online-nearby" || d.presence == "online-remote") g.ok else g.mute
-                                    ))
-                                    Spacer(Modifier.width(5.dp))
-                                    Text(
-                                        if (d.presence == "online-nearby" || d.presence == "online-remote") t("nearbyOnline") else t("offline"),
-                                        color = g.mute, fontSize = 10.sp, maxLines = 1
-                                    )
-                                }
+                                Text(
+                                    cur?.let { presenceText(lang, it) } ?: t("chooseDevice"),
+                                    color = g.mute, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text("\u25BE", color = g.mute, fontSize = 15.sp)
+                        }
+                        DropdownMenu(expanded = peerMenu, onDismissRequest = { peerMenu = false }) {
+                            devices.forEach { d ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Box(Modifier.size(7.dp).clip(CircleShape).background(
+                                                if (d.presence == "online-nearby" || d.presence == "online-remote") g.ok
+                                                else g.mute.copy(alpha = 0.55f)
+                                            ))
+                                            Spacer(Modifier.width(9.dp))
+                                            Column {
+                                                Text(d.alias.ifBlank { d.deviceId.take(8) }, color = g.ink, fontSize = 14.sp)
+                                                Text(presenceText(lang, d), color = g.mute, fontSize = 11.5.sp)
+                                            }
+                                        }
+                                    },
+                                    onClick = { onSelect(d.deviceId); peerMenu = false }
+                                )
                             }
                         }
                     }
                 }
             }
         }
+
         if (shared.isNotEmpty()) item {
-            GlassCard(g, Modifier.fillMaxWidth(), g.rose) {
+            GlassCard(g, Modifier.fillMaxWidth()) {
                 Text(t("sharedPending") + " (${shared.size})", color = g.ink, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 shared.forEach { s ->
@@ -676,30 +894,47 @@ fun SendTab(
             }
         }
         item {
-            // Four slots, each with its own tint
-            val slots = listOf(
-                Triple("images", "🖼", g.teal), Triple("files", "🗂", g.violet),
-                Triple("clipboard", "📋", g.cyan), Triple("text", "✎", g.rose)
-            )
+            // أربع خانات محايدة: زجاج + حافة رقيقة، مفيش أي تعبئة لون
+            val slots = listOf("images", "files", "clipboard", "text")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                slots.forEachIndexed { i, (key, icon, tint) ->
+                slots.forEachIndexed { i, key ->
+                    val on = slot == i
                     val (sSrc, sPress) = pressScale()
                     Column(
                         Modifier.weight(1f).then(sPress).clip(RoundedCornerShape(22.dp))
-                            .background(tint.copy(alpha = if (slot == i) 0.26f else 0.11f))
-                            .clickable(interactionSource = sSrc, indication = null) { slot = i }.padding(vertical = 14.dp),
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = if (g.dark) (if (on) 0.11f else 0.06f) else (if (on) 0.85f else 0.55f)),
+                                        Color.White.copy(alpha = if (g.dark) 0.025f else 0.25f)
+                                    )
+                                )
+                            )
+                            .border(
+                                1.dp,
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = if (g.dark) (if (on) 0.30f else 0.16f) else 0.95f),
+                                        Color.White.copy(alpha = if (g.dark) 0.05f else 0.4f)
+                                    )
+                                ),
+                                RoundedCornerShape(22.dp)
+                            )
+                            .clickable(interactionSource = sSrc, indication = null) { slot = i }
+                            .padding(vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(icon, fontSize = 20.sp)
-                        Text(t(key), color = g.ink, fontSize = 13.sp,
-                            fontWeight = if (slot == i) FontWeight.Bold else FontWeight.Normal)
+                        SlotGlyph(key, if (on) g.ink else g.mute.copy(alpha = 0.85f), 21.dp)
+                        Spacer(Modifier.height(7.dp))
+                        Text(t(key), color = if (on) g.ink else g.mute, fontSize = 13.sp,
+                            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
                     }
                 }
             }
         }
         item {
             when (slot) {
-                0 -> GlassCard(g, Modifier.fillMaxWidth(), g.teal) {
+                0 -> GlassCard(g, Modifier.fillMaxWidth()) {
                     Button(onClick = { imagePicker.launch("image/*") }, Modifier.fillMaxWidth()) {
                         Text(t("pickImages"))
                     }
@@ -776,7 +1011,7 @@ fun SendTab(
                         }
                     }
                 }
-                else -> GlassCard(g, Modifier.fillMaxWidth(), g.rose) {
+                else -> GlassCard(g, Modifier.fillMaxWidth()) {
                     OutlinedTextField(
                         value = text, onValueChange = { text = it },
                         placeholder = { Text(t("writeText")) },
@@ -988,7 +1223,7 @@ fun DevicesTab(
             }
         }
         item {
-            GlassCard(g, Modifier.fillMaxWidth(), g.teal) {
+            GlassCard(g, Modifier.fillMaxWidth()) {
                 Text(t("myPairCode"), color = g.ink, fontWeight = FontWeight.Bold)
                 val code = myCode
                 if (code != null) {
@@ -1077,256 +1312,4 @@ fun DevicesTab(
     }
 }
 
-@Composable
-fun SettingsTab(
-    g: Glass, lang: String, setLang: (String) -> Unit,
-    themePref: String, setTheme: (String) -> Unit,
-    node: NodeHandle, alias: String, setAliasUi: (String) -> Unit
-) {
-    fun t(k: String) = Strings.t(lang, k)
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var nameInput by remember(alias) { mutableStateOf(alias) }
-    var inbox by remember { mutableStateOf(runCatching { node.inboxPath() }.getOrDefault("")) }
-    var acceptLs by remember { mutableStateOf(runCatching { node.acceptLocalsend() }.getOrDefault(true)) }
-    var diag by remember { mutableStateOf("") }
-    var showDiag by remember { mutableStateOf(false) }
-    var note by remember { mutableStateOf("") }
-    var langMenu by remember { mutableStateOf(false) }
-    // ---- قسم التحديثات (محلي على الجهاز) ----
-    var updCur by remember { mutableStateOf("") }
-    var updMsg by remember { mutableStateOf("") }
-    var updOk by remember { mutableStateOf(false) }
-    var updAsset by remember { mutableStateOf("") }
-    var updUrl by remember { mutableStateOf("") }
-    var updRepo by remember { mutableStateOf(UpdPrefs.repo(ctx)) }
-    var updAuto by remember { mutableStateOf(UpdPrefs.auto(ctx)) }
-    var updBusy by remember { mutableStateOf(false) }
-    fun doCheck(silent: Boolean) {
-        if (updBusy) return
-        updBusy = true
-        if (!silent) updMsg = t("checking")
-        scope.launch {
-            val r = withContext(Dispatchers.IO) { Updater.check(updRepo, updCur) }
-            when (r) {
-                is Updater.Result.Found -> { updMsg = t("updFound") + ": " + r.tag; updAsset = r.name; updUrl = r.url; updOk = true }
-                Updater.Result.None -> { updMsg = t("updNone"); updOk = false }
-                Updater.Result.UpToDate -> { updMsg = t("updCurrent"); updOk = true }
-                is Updater.Result.Failed -> { updMsg = if (silent) "" else t("updFailed"); updOk = false }
-            }
-            updBusy = false
-        }
-    }
-    LaunchedEffect(Unit) {
-        updCur = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" }.getOrDefault("")
-        if (UpdPrefs.auto(ctx)) doCheck(true)
-    }
 
-    val locPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        if (uri != null) {
-            runCatching {
-                ctx.contentResolver.takePersistableUriPermission(
-                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                )
-            }
-            val path = treeUriToPath(uri)
-            if (path == null || !writableDir(path)) {
-                note = t("locFailed")
-            } else scope.launch {
-                runCatching {
-                    withContext(Dispatchers.IO) { node.setInbox(path) }
-                    Prefs.setInbox(ctx, path); inbox = path; note = t("locChanged")
-                }.onFailure { note = it.message ?: t("locFailed") }
-            }
-        }
-    }
-
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item {
-            GlassCard(g, Modifier.fillMaxWidth()) {
-                Text(t("theme"), color = g.ink, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("system" to "themeSystem", "light" to "themeLight", "dark" to "themeDark")
-                        .forEach { (v, key) ->
-                            FilterChip(
-                                selected = themePref == v, onClick = { setTheme(v) },
-                                label = { Text(t(key)) }
-                            )
-                        }
-                }
-                Spacer(Modifier.height(16.dp))
-                Text(t("language"), color = g.ink, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
-                Box {
-                    OutlinedButton(onClick = { langMenu = true }) {
-                        Text(Strings.names[lang] ?: lang)
-                    }
-                    DropdownMenu(expanded = langMenu, onDismissRequest = { langMenu = false }) {
-                        Strings.langs.forEach { l ->
-                            DropdownMenuItem(
-                                text = { Text(Strings.names[l] ?: l) },
-                                onClick = { setLang(l); langMenu = false }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        item {
-            GlassCard(g, Modifier.fillMaxWidth(), g.teal) {
-                Text(t("deviceName"), color = g.ink, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = nameInput, onValueChange = { nameInput = it },
-                        modifier = Modifier.weight(1f), singleLine = true
-                    )
-                    Button(onClick = {
-                        scope.launch {
-                            runCatching {
-                                withContext(Dispatchers.IO) { node.setAlias(nameInput.trim()) }
-                                Prefs.setAlias(ctx, nameInput.trim())
-                                setAliasUi(nameInput.trim()); note = t("nameSaved")
-                            }.onFailure { note = it.message ?: "" }
-                        }
-                    }) { Text(t("save")) }
-                }
-            }
-        }
-        item {
-            GlassCard(g, Modifier.fillMaxWidth(), g.violet) {
-                Text(t("downloadLoc"), color = g.ink, fontWeight = FontWeight.Bold)
-                Text(inbox, color = g.mute, fontSize = 12.sp,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = { locPicker.launch(null) }) { Text(t("pickLoc")) }
-                    OutlinedButton(onClick = {
-                        val def = NodeHolder.defaultInbox(ctx).absolutePath
-                        scope.launch {
-                            runCatching {
-                                withContext(Dispatchers.IO) { node.setInbox(def) }
-                                Prefs.setInbox(ctx, null); inbox = def; note = t("locChanged")
-                            }.onFailure { note = it.message ?: "" }
-                        }
-                    }) { Text(t("resetLoc")) }
-                }
-            }
-        }
-        item {
-            GlassCard(g, Modifier.fillMaxWidth(), g.cyan) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(t("localsend"), color = g.ink, fontWeight = FontWeight.Bold)
-                        Text(t("localsendDesc"), color = g.mute, fontSize = 12.sp)
-                    }
-                    Switch(checked = acceptLs, onCheckedChange = { v ->
-                        acceptLs = v
-                        Prefs.setAcceptLocalSend(ctx, v)
-                        scope.launch { withContext(Dispatchers.IO) { node.setAcceptLocalsend(v) } }
-                    })
-                }
-            }
-        }
-        item {
-            GlassCard(g, Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(t("diagnostics"), color = g.ink, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = {
-                        showDiag = !showDiag
-                        if (showDiag) scope.launch {
-                            diag = withContext(Dispatchers.IO) {
-                                prettyJson(node.diagnosticsJson()) + "\n\n" +
-                                    prettyJson(node.identityJson())
-                            }
-                        }
-                    }) { Text(if (showDiag) "−" else "+") }
-                }
-                if (showDiag) Text(diag, color = g.mute, fontSize = 11.sp)
-            }
-        }
-        item {
-            GlassCard(g, Modifier.fillMaxWidth(), g.rose) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(painterResource(R.drawable.app_icon), null,
-                        Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)))
-                    Spacer(Modifier.width(12.dp))
-                    Text(t("family"), color = g.ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(t("familyText"), color = g.mute)
-            }
-        }
-        item {
-            GlassCard(g, Modifier.fillMaxWidth(), g.cyan) {
-                Text(t("updates"), color = g.ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text(t("updatesDesc"), color = g.mute, fontSize = 12.5.sp)
-                Spacer(Modifier.height(12.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(t("currentVersion"), color = g.mute, fontSize = 13.sp)
-                    Text(updCur, color = g.ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                }
-                if (updMsg.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(updMsg, color = if (updOk) g.ok else g.mute, fontSize = 13.sp)
-                }
-                if (updAsset.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text(updAsset, color = g.mute, fontSize = 12.sp, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Spacer(Modifier.width(8.dp))
-                        Button(onClick = {
-                            scope.launch {
-                                updMsg = t("downloading")
-                                val res = runCatching {
-                                    withContext(Dispatchers.IO) {
-                                        val f = File(ctx.cacheDir, "update.apk")
-                                        Updater.download(updUrl, f)
-                                        Updater.install(ctx, f)
-                                    }
-                                }
-                                val err = res.getOrNull()
-                                if (err != null) { updMsg = err; updOk = false }
-                            }
-                        }) { Text(t("installUpdate")) }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Button(onClick = { doCheck(false) }, enabled = !updBusy, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (updBusy) t("checking") else t("checkUpdate"))
-                }
-                Spacer(Modifier.height(14.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(t("autoCheck"), color = g.ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        Text(t("autoCheckDesc"), color = g.mute, fontSize = 11.5.sp)
-                    }
-                    Switch(checked = updAuto, onCheckedChange = { v ->
-                        updAuto = v; UpdPrefs.setAuto(ctx, v)
-                        if (v) doCheck(true)
-                    })
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(t("updSource"), color = g.mute, fontSize = 12.5.sp)
-                Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = updRepo, onValueChange = { updRepo = it; UpdPrefs.setRepo(ctx, it) },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(t("updSourceNote"), color = g.mute, fontSize = 11.5.sp)
-            }
-        }
-        if (note.isNotEmpty()) item { Text(note, color = g.cyan) }
-        item { Spacer(Modifier.height(4.dp)) }
-    }
-}
