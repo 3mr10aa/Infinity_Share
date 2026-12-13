@@ -43,11 +43,12 @@ object Prefs {
     /** ترتيب كروت شاشة الإرسال — محفوظ كنص مفصول بفواصل. */
     fun cardOrder(ctx: Context) = p(ctx).getString("sendCardOrder", null)
     fun setCardOrder(ctx: Context, v: String) = p(ctx).edit().putString("sendCardOrder", v).apply()
-    fun acceptLocalSend(ctx: Context) = p(ctx).getBoolean("acceptLocalSend", true)
+    /** استقبال LocalSend مقفول افتراضيًا: مفيش استقبال من غير ما المستخدم يفعّله. */
+    fun acceptLocalSend(ctx: Context) = p(ctx).getBoolean("acceptLocalSend", false)
     fun setAcceptLocalSend(ctx: Context, v: Boolean) =
         p(ctx).edit().putBoolean("acceptLocalSend", v).apply()
-    /** الاستقبال شغال في الخلفية (افتراضيًا مفعّل): بيمنع الإغلاق الذاتي. */
-    fun receiveBg(ctx: Context) = p(ctx).getBoolean("receiveBg", true)
+    /** الاستقبال في الخلفية — مقفول افتراضيًا: مفيش استقبال من غير ما المستخدم يفعّله. */
+    fun receiveBg(ctx: Context) = p(ctx).getBoolean("receiveBg", false)
     fun setReceiveBg(ctx: Context, v: Boolean) =
         p(ctx).edit().putBoolean("receiveBg", v).apply()
     /** وقت انتهاء جلسة استقبال الويب (ثواني يونكس) — 0 = مفيش جلسة. */
