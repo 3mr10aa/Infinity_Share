@@ -152,11 +152,10 @@ fun scrimFor(dark: Boolean, luma: Float): Color {
 @Composable
 fun WallpaperBackdrop(g: Glass, wp: Wallpaper?, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize().clipToBounds()) {
-        // النظام بيعمل التمويه ورا النافذة؟ يبقى مفيش أي خلفية من عندنا خالص:
-        // الورق الحقيقي بيبان مموّه والتطبيق طبقة شفافة فوقه.
-        if (RealWindowBlur.on) {
-            // مفيش طبقة
-        } else if (wp?.image != null) {
+        // بنرسم الورق المموّه دايمًا، حتى لو النظام بيقول إنه بيعمل تمويه ورا النافذة:
+        // نافذة التطبيق مش translucent، فلو ماعندناش طبقة اللي بيبان هو أسود،
+        // وده بالظبط العيب اللي بنصلحه. الشكل واحد في الحالتين، ومفيش تعتيم.
+        if (wp?.image != null) {
             val px = with(LocalDensity.current) { 46.dp.toPx() }
             Image(
                 bitmap = wp.image,
