@@ -132,9 +132,12 @@ private fun p90Luma(bmp: Bitmap): Float {
  * النهاري: بنرفع أغمق منطقة لسطوع خطي 0.45 → 0.70 في sRGB → حبر غامق = 7:1+.
  * اتقاس على ٣ ورقات (غامق 0.15 / فاتح 0.50 / أبيض 0.96 في sRGB).
  */
-/* التعتيم مرفوض كأساس: الافتراضي صفر (شفاف تمامًا).
-   لو احتاجنا نرجّعه يوم، الرقم ده بس هو اللي بيتغيّر. */
+/* التعتيم المسطّح مرفوض كأساس: صفر (شفاف تمامًا).
+   بدله فينييت أسود هادي: 0.06 في النص لحد 0.18 عند الحواف.
+   لو الورق الفاتح طلع صعب في القراءة، الرقمين دول هما اللي بيتحركوا — مش التعتيم. */
 private const val SCRIM_TARGET = 0f
+private const val VIGNETTE_CENTER = 0.06f
+private const val VIGNETTE_EDGE = 0.18f
 
 fun scrimFor(dark: Boolean, luma: Float): Color {
     if (SCRIM_TARGET <= 0f) return Color.Transparent
@@ -175,15 +178,17 @@ fun WallpaperBackdrop(g: Glass, wp: Wallpaper?, modifier: Modifier = Modifier) {
         } else {
             Box(Modifier.fillMaxSize().background(Brush.linearGradient(colors = g.bg)))
         }
-        // عمق بسيط: أطراف أغمق شوية — مش لون مصمت
+        // فينييت: أغمق عند الحواف وأفتح في النص، بشفافية إجمالية منخفضة.
+        // مش تعتيم مسطّح — ده اللي بيدّي الإحساس بالفخامة من غير ما يغطّي الورق.
         Box(
             Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color.Black.copy(alpha = if (g.dark) 0.10f else 0.0f),
-                        Color.Transparent,
-                        Color.Black.copy(alpha = if (g.dark) 0.16f else 0.04f)
-                    )
+                Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.Black.copy(alpha = VIGNETTE_CENTER),
+                        0.55f to Color.Black.copy(alpha = (VIGNETTE_CENTER + VIGNETTE_EDGE) / 2f),
+                        1.0f to Color.Black.copy(alpha = VIGNETTE_EDGE)
+                    ),
+                    radius = Float.POSITIVE_INFINITY
                 )
             )
         )
