@@ -99,7 +99,7 @@ object Updater {
     } catch (e: Exception) { Result.Failed(e.message ?: "فشل الاتصال") }
     }
 
-    fun download(url: String, dest: File): File {
+    fun download(url: String, dest: File, onProgress: ((Long, Long) -> Unit)? = null): File {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15000
         c.readTimeout = 30000
@@ -107,7 +107,25 @@ object Updater {
         try {
             if (c.responseCode !in 200..299) throw RuntimeException("HTTP " + c.responseCode)
             dest.parentFile?.mkdirs()
-            c.inputStream.use { inp -> dest.outputStream().use { out -> inp.copyTo(out, 64 * 1024) } }
+            val total = c.contentLengthLong
+            var done = 0L
+            var lastPct = -2
+            c.inputStream.use { inp ->
+                dest.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = inp.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        done += n
+                        if (onProgress != null) {
+                            // بنبلّغ بس لما النسبة تتغير، مش كل بلوك
+                            val pct = if (total > 0) (done * 100 / total).toInt() else -1
+                            if (pct != lastPct) { lastPct = pct; onProgress(done, total) }
+                        }
+                    }
+                }
+            }
         } finally { c.disconnect() }
         return dest
     }
