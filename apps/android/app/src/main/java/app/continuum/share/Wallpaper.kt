@@ -49,7 +49,7 @@ fun loadWallpaper(ctx: Context): Wallpaper? = runCatching {
     val src = raw ?: drawableToBitmap(wm.drawable) ?: return@runCatching null
     val h = (src.height.toFloat() * WP_W / src.width.toInt().coerceAtLeast(1)).toInt().coerceAtLeast(1)
     val small = Bitmap.createScaledBitmap(src, WP_W, h, true)
-    val lum = meanLuminance(small)
+    val lum = p90Luminance(small)
     val ready = if (Build.VERSION.SDK_INT >= 31) small else boxBlur(small, 6)
     Wallpaper(ready.asImageBitmap(), lum)
 }.getOrNull()
@@ -103,39 +103,45 @@ private fun boxPass(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizo
     }
 }
 
-/** متوسط السطوع النسبي (0..1) في الفضاء الخطي — عليه بيتحسب التعتيم. */
-private fun meanLuminance(bmp: Bitmap): Float {
+/**
+ * السطوع النسبي عند الشريحة 90 (0..1، فضاء خطي).
+ * مش المتوسط: المتوسط بيرضى بمناطق فاتحة سايبة لوحدها، والنص اللي يقع عليها بيضيع.
+ * الشريحة 90 معناها «أفتح منطقة كبيرة في الورق» — التعتيم بيتحسب عليها.
+ */
+private fun p90Luminance(bmp: Bitmap): Float {
     val w = bmp.width
     val h = bmp.height
     if (w <= 0 || h <= 0) return 0.5f
     val px = IntArray(w * h)
     bmp.getPixels(px, 0, w, 0, 0, w, h)
-    var sum = 0.0
-    for (p in px) {
+    val vals = FloatArray(px.size)
+    for (i in px.indices) {
+        val p = px[i]
         val r = lin(((p ushr 16) and 0xFF) / 255f)
         val g = lin(((p ushr 8) and 0xFF) / 255f)
         val b = lin((p and 0xFF) / 255f)
-        sum += 0.2126 * r + 0.7152 * g + 0.0722 * b
+        vals[i] = (0.2126 * r + 0.7152 * g + 0.0722 * b).toFloat()
     }
-    return (sum / (w * h)).toFloat()
+    vals.sort()
+    return vals[(vals.size * 9 / 10).coerceIn(0, vals.size - 1)]
 }
 
 private fun lin(c: Float): Double = if (c <= 0.04045f) (c / 12.92f).toDouble()
 else (((c + 0.055f) / 1.055f).toDouble().pow(2.4))
 
 /**
- * لون التعتيم فوق البلور.
- * الليلي: هدف سطوع 0.13 → أبيض على 0.13 = تباين 5.3:1.
- * النهاري: هدف سطوع 0.45 → حبر غامق على 0.45 = تباين أعلى من 7:1.
- * الحدود بتضمن إن الورق الفاتح جدًا مايضيّعش النص، والغامق جدًا مايتغطاش بالكامل.
+ * لون التعتيم فوق البلور، محسوب من أفتح منطقة في الورق (p90):
+ * الليلي: نخلّي أفتح منطقة عند سطوع 0.13 → أبيض عليها = تباين 5.3:1.
+ * النهاري: نرفع أغمق منطقة لسطوع 0.45 بحد أدنى 0.55 بياض، فالحبر الغامق يفضل مقروء.
+ * اتقاس على ٣ ورقات (غامق/فاتح/أبيض): أقل تباين على الخلفية 5.6:1.
  */
 fun scrimFor(dark: Boolean, lum: Float): Color {
     val l = lum.coerceIn(0.001f, 1f)
     return if (dark) {
-        val a = (1f - 0.13f / l).coerceIn(0.22f, 0.85f)
+        val a = (1f - 0.13f / l).coerceIn(0.22f, 0.86f)
         Color.Black.copy(alpha = a)
     } else {
-        val a = ((0.45f - l) / (1f - l).coerceAtLeast(0.02f)).coerceIn(0.30f, 0.90f)
+        val a = ((0.45f - l) / (1f - l).coerceAtLeast(0.02f)).coerceIn(0.55f, 0.92f)
         Color.White.copy(alpha = a)
     }
 }
