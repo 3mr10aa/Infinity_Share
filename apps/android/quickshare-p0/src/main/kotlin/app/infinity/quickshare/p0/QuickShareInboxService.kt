@@ -7,6 +7,7 @@ package app.infinity.quickshare.p0
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -39,7 +40,8 @@ import java.security.SecureRandom
  * بتاع Infinity عبر [InboxDestinationFactory].
  *
  * **تحذير P0**: الموافقة تلقائية (مفيش شاشة). أي جهاز قريب على نفس الواي فاي
- * يقدر يبعت ملفات. ده مقصود للتجربة بس، وممنوع يتشحن كده.
+ * يقدر يبعت ملفات. عشان كده الخدمة مش بتشتغل غير لما مفتاح «استقبال Quick Share
+ * (تجريبي)» في الإعدادات يبقى مفتوح (مقفول افتراضيًا).
  */
 public class QuickShareInboxService : Service() {
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -55,6 +57,11 @@ public class QuickShareInboxService : Service() {
     override fun onCreate() {
         super.onCreate()
         startForegroundNow()
+        if (!QuickSharePrefs.enabled(this)) {
+            Log.i(TAG, "استقبال Quick Share مقفول من الإعدادات — الخدمة هتتوقف")
+            stopSelf()
+            return
+        }
         scope.launch {
             runCatching { startStack() }.onFailure {
                 Log.e(TAG, "تعذّر تشغيل مستقبل Quick Share", it)
@@ -79,12 +86,25 @@ public class QuickShareInboxService : Service() {
         manager?.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_LOW),
         )
+        val stopIntent =
+            Intent(this, QuickShareStopReceiver::class.java)
+                .setAction(QuickShareStopReceiver.ACTION_STOP)
+        val stopPendingIntent =
+            PendingIntent.getBroadcast(
+                this,
+                0,
+                stopIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
         val notification =
             NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle(CHANNEL_NAME)
                 .setContentText(NOTIFICATION_TEXT)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setOngoing(true)
+                .addAction(
+                    NotificationCompat.Action.Builder(0, "إيقاف", stopPendingIntent).build(),
+                )
                 .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ServiceCompat.startForeground(
@@ -144,6 +164,10 @@ public class QuickShareInboxService : Service() {
         private const val CHANNEL_NAME = "Quick Share (تجربة)"
         private const val NOTIFICATION_TEXT = "مستقبل Quick Share شغال للتجربة"
         private const val NOTIFICATION_ID = 7710
+
+        public fun stop(context: Context) {
+            runCatching { context.stopService(Intent(context, QuickShareInboxService::class.java)) }
+        }
 
         public fun start(context: Context) {
             runCatching {

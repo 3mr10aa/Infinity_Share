@@ -43,7 +43,16 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
-        <!-- تشغيل تلقائي عند بدء العملية، بدون أي تعديل في كود التطبيق القديم. -->
+        <!-- زرار «إيقاف» في الإشعار: يقفل المفتاح ويوقف الخدمة. -->
+        <receiver
+            android:name=".QuickShareStopReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="app.infinity.quickshare.p0.STOP" />
+            </intent-filter>
+        </receiver>
+
+        <!-- تشغيل عند بدء العملية، وبس لو المفتاح مفتوح (بيقرا المفتاح الأول). -->
         <provider
             android:name=".QuickShareBootProvider"
             android:authorities="${applicationId}.quickshare-p0"

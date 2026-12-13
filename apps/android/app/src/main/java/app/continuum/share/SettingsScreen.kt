@@ -26,6 +26,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Switch
+import app.infinity.quickshare.p0.QuickShareInboxService
+import app.infinity.quickshare.p0.QuickSharePrefs
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -185,6 +187,8 @@ fun SettingsTab(
     var motion by remember { mutableStateOf(Prefs.motion(ctx)) }
     // إخفاء الجهاز: بيقرا الحالة من النواة نفسها، والتغيير بيمر على النواة مش على التفضيلات
     var hideDevice by remember { mutableStateOf(Prefs.hideDevice(ctx)) }
+    // الفرع quickshare-p0: مفتاح استقبال Quick Share (مقفول افتراضيًا).
+    var quickShareOn by remember { mutableStateOf(QuickSharePrefs.enabled(ctx)) }
 
     // ---- التحديثات ----
     var cur by remember { mutableStateOf("") }
@@ -337,6 +341,21 @@ fun SettingsTab(
         // ===== استلام =====
         item {
             SettingSection(g, t("receive")) {
+                // الفرع quickshare-p0: استقبال Quick Share (تجريبي) — مقفول افتراضيًا.
+                SettingRow(
+                    g, "استقبال Quick Share (تجريبي)",
+                    control = {
+                        Switch(
+                            checked = quickShareOn,
+                            onCheckedChange = { v ->
+                                quickShareOn = v
+                                QuickSharePrefs.setEnabled(ctx, v)
+                                if (v) QuickShareInboxService.start(ctx) else QuickShareInboxService.stop(ctx)
+                            }
+                        )
+                    }
+                )
+                SettingDivider(g)
                 SettingRow(g, t("downloadLoc"), control = { Chip(g, t("downloadFolderFriendly")) })
                 SettingDivider(g)
                 SettingRow(g, t("setInbox"), control = { ActionButton(g, t("browse")) { picker.launch(null) } })
