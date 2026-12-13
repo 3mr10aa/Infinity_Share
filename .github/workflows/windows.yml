@@ -1,0 +1,26 @@
+name: windows-build
+
+# بناء نسخة ويندوز (exe) على GitHub Actions — من غير ما نحتاج جهاز ويندوز محلي.
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build infinity-app (release)
+        run: cargo build --release -p infinity-app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: infinity-windows-x64
+          path: target/release/infinity.exe
+          if-no-files-found: error

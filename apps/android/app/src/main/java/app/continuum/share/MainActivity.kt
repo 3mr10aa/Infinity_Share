@@ -35,6 +35,13 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +70,9 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+/* الخط: Compose بيرسم بخط النظام. خطوط آبل (SF Pro / SF Arabic) مش بتتوزع مع التطبيق
+   لأسباب ترخيص، فمش بنحطها في الـAPK؛ على أجهزة أندرويد الخط هو خط النظام (Roboto /
+   Noto Naskh Arabic للعربي)، وده أقرب حاجة متاحة على المنصة. */
 import kotlin.random.Random
 
 class MainActivity : ComponentActivity() {
@@ -119,30 +129,71 @@ class Glass(
     val teal: Color, val violet: Color, val cyan: Color, val rose: Color, val ok: Color
 )
 
+/* غرفة أحادية اللون: أسود فحمي في الليلي وفضي راقي في النهاري.
+   الفخامة من الزجاج والتدرّج والضوء — الألوان بقت لمسات صغيرة بس. */
 fun glass(dark: Boolean) = if (dark) Glass(
     true,
-    listOf(Color(0xFF0A242E), Color(0xFF101A33), Color(0xFF241536), Color(0xFF0B0F1A)),
-    Color.White.copy(alpha = 0.075f), Color.White.copy(alpha = 0.13f),
-    Color(0xFFF7F8FF), Color.White.copy(alpha = 0.62f), Color.White.copy(alpha = 0.18f),
+    listOf(Color(0xFF0C0E12), Color(0xFF08090C), Color(0xFF050608), Color(0xFF0B0D11)),
+    Color.White.copy(alpha = 0.065f), Color.White.copy(alpha = 0.115f),
+    Color(0xFFF2F5FA), Color.White.copy(alpha = 0.70f), Color.White.copy(alpha = 0.16f),
     Color(0xFF2DD4BF), Color(0xFFA78BFA), Color(0xFF38BDF8), Color(0xFFF9A8D4), Color(0xFF34D399)
 ) else Glass(
     false,
-    listOf(Color(0xFFD9F2EE), Color(0xFFE3E9FB), Color(0xFFF3E4F5), Color(0xFFF7F9FC)),
-    Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.78f),
-    Color(0xFF101828), Color(0xFF475467), Color(0xFF101828).copy(alpha = 0.12f),
+    listOf(Color(0xFFFAFBFC), Color(0xFFF1F3F7), Color(0xFFE7EBF1), Color(0xFFF7F9FC)),
+    Color.White.copy(alpha = 0.62f), Color.White.copy(alpha = 0.86f),
+    Color(0xFF08101D), Color(0xFF12202F).copy(alpha = 0.80f), Color(0xFF08101D).copy(alpha = 0.14f),
     Color(0xFF0D9488), Color(0xFF7C3AED), Color(0xFF0284C7), Color(0xFFDB2777), Color(0xFF059669)
 )
+
+/* ---------- الحركة: spring فيزيائي، دخول متتابع، رد فعل لمس، واحترام تقليل الحركة ---------- */
+val LocalMotion = androidx.compose.runtime.staticCompositionLocalOf { true }
+
+class CardSeq { private var n = 0; fun next(): Int { val i = n; n++; return i } }
+val LocalSeq = androidx.compose.runtime.compositionLocalOf { CardSeq() }
+
+@Composable
+fun pressScale(): Pair<MutableInteractionSource, Modifier> {
+    val src = remember { MutableInteractionSource() }
+    val down by src.collectIsPressedAsState()
+    val on = LocalMotion.current
+    val sc by animateFloatAsState(
+        targetValue = if (down && on) 0.972f else 1f,
+        animationSpec = spring(dampingRatio = 0.42f, stiffness = 780f), label = "press"
+    )
+    return src to Modifier.graphicsLayer { scaleX = sc; scaleY = sc }
+}
+
+@Composable
+fun enterModifier(index: Int): Modifier {
+    val on = LocalMotion.current
+    var shown by remember { mutableStateOf(!on) }
+    LaunchedEffect(Unit) { if (on) { delay(30L + index * 46L); shown = true } }
+    val a by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = 0.9f, stiffness = 460f), label = "enter-a")
+    val ty by animateFloatAsState(if (shown) 0f else 20f, spring(dampingRatio = 0.82f, stiffness = 380f), label = "enter-y")
+    return Modifier.graphicsLayer { alpha = a; translationY = ty }
+}
 
 @Composable
 fun GlassCard(g: Glass, modifier: Modifier = Modifier, tint: Color? = null, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(26.dp)
-    Column(
-        modifier.shadow(10.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.12f), spotColor = g.cyan.copy(alpha = 0.05f))
+    val seq = LocalSeq.current
+    val idx = remember { seq.next() }
+    val motion = LocalMotion.current
+    val enter = enterModifier(idx)
+    val tr = rememberInfiniteTransition(label = "sheen")
+    val sweep by tr.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(11000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "sheen-x"
+    )
+    Box(
+        modifier.then(enter)
+            .shadow(10.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.14f), spotColor = g.cyan.copy(alpha = 0.04f))
             .clip(shape)
             .background(
                 Brush.linearGradient(
                     if (tint != null) listOf(
-                        tint.copy(alpha = if (g.dark) 0.17f else 0.12f),
+                        tint.copy(alpha = if (g.dark) 0.10f else 0.07f),
                         g.panel,
                         g.panelStrong.copy(alpha = 0.55f)
                     ) else listOf(g.panelStrong.copy(alpha = 0.72f), g.panel)
@@ -153,9 +204,20 @@ fun GlassCard(g: Glass, modifier: Modifier = Modifier, tint: Color? = null, cont
                 g.cyan.copy(alpha = if (g.dark) 0.16f else 0.10f),
                 g.violet.copy(alpha = if (g.dark) 0.18f else 0.08f)
             )), shape)
-            .padding(16.dp),
-        content = content
-    )
+    ) {
+        if (motion) {
+            val x = -420f + 1100f * sweep
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.linearGradient(
+                        listOf(Color.Transparent, Color.White.copy(alpha = if (g.dark) 0.055f else 0.34f), Color.Transparent),
+                        start = Offset(x, -80f), end = Offset(x + 260f, 520f)
+                    )
+                )
+            )
+        }
+        Column(Modifier.padding(16.dp), content = content)
+    }
 }
 
 @Composable
@@ -171,31 +233,32 @@ fun LiquidBackdrop(g: Glass, modifier: Modifier = Modifier) {
     val animatedPhase by motion.animateFloat(
         initialValue = 0f, targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(18000, easing = FastOutSlowInEasing),
+            animation = tween(22000, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ), label = "liquid-phase"
     )
-    val phase = if (motionEnabled) animatedPhase else 0.35f
+    val phase = if (motionEnabled) animatedPhase else 0.4f
     Canvas(modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
+        drawRect(Brush.linearGradient(colors = g.bg, start = Offset(0f, 0f), end = Offset(w * 0.28f, h)))
+        // هالة علوية خفيفة جداً
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(g.violet.copy(alpha = if (g.dark) 0.13f else 0.08f), Color.Transparent),
-                center = Offset(w * (0.12f + 0.20f * phase), h * 0.18f),
-                radius = w * 0.72f
+                colors = listOf(Color.White.copy(alpha = if (g.dark) 0.05f else 0.75f), Color.Transparent),
+                center = Offset(w * 0.78f, -h * 0.12f), radius = w * 0.95f
             ),
-            radius = w * 0.72f,
-            center = Offset(w * (0.12f + 0.20f * phase), h * 0.18f)
+            radius = w * 0.95f, center = Offset(w * 0.78f, -h * 0.12f)
         )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(g.cyan.copy(alpha = if (g.dark) 0.10f else 0.06f), Color.Transparent),
-                center = Offset(w * (0.88f - 0.16f * phase), h * 0.82f),
-                radius = w * 0.62f
+        // شعاع ضوء واحد هادي، بيتحرك بالكاد عشان الزجاج يلقط انعكاس
+        val beamY = h * (0.16f + 0.03f * phase)
+        drawLine(
+            brush = Brush.linearGradient(
+                listOf(Color.Transparent, Color.White.copy(alpha = if (g.dark) 0.09f else 0.5f), Color.Transparent),
+                start = Offset(0f, beamY), end = Offset(w, beamY + h * 0.2f)
             ),
-            radius = w * 0.62f,
-            center = Offset(w * (0.88f - 0.16f * phase), h * 0.82f)
+            start = Offset(-w * 0.25f, beamY), end = Offset(w * 1.25f, beamY + h * 0.2f),
+            strokeWidth = 2.4f
         )
     }
 }
@@ -229,10 +292,15 @@ fun App(shared: MutableList<SharedItem>) {
                         else Text(nodeError, color = g.rose)
                     }
                 } else {
-                    Main(
-                        g, n, shared, lang, { lang = it; Prefs.setLang(ctx, it) },
-                        themePref, { themePref = it; Prefs.setTheme(ctx, it) }
-                    )
+                            val anim = android.provider.Settings.Global.getFloat(
+                        ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+                    ) > 0f
+                    androidx.compose.runtime.CompositionLocalProvider(LocalMotion provides anim) {
+                        Main(
+                            g, n, shared, lang, { lang = it; Prefs.setLang(ctx, it) },
+                            themePref, { themePref = it; Prefs.setTheme(ctx, it) }
+                        )
+                    }
                 }
             }
         }
@@ -380,15 +448,20 @@ fun Main(
         }
 
         Box(Modifier.weight(1f).padding(top = 10.dp)) {
+            val seq = remember(tab) { CardSeq() }
             AnimatedContent(targetState = tab, label = "workspace-tab", transitionSpec = {
-                androidx.compose.animation.fadeIn(tween(220)) togetherWith
-                    androidx.compose.animation.fadeOut(tween(150))
+                (androidx.compose.animation.slideInVertically(
+                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 360f), initialOffsetY = { it / 14 }
+                ) + androidx.compose.animation.fadeIn(tween(190))) togetherWith
+                    (androidx.compose.animation.slideOutVertically(tween(170)) { -it / 20 } + androidx.compose.animation.fadeOut(tween(130)))
             }) { activeTab ->
+                androidx.compose.runtime.CompositionLocalProvider(LocalSeq provides seq) {
                 when (activeTab) {
                     0 -> SendTab(g, lang, devices, selected, { selectedId = it }, shared, ::sendItems, jobs)
                     1 -> ReceiveTab(g, lang, node)
                     2 -> DevicesTab(g, lang, node, devices, selected, { selectedId = it }, sas, ::refresh) { status = it }
                     else -> SettingsTab(g, lang, setLang, themePref, setTheme, node, alias) { alias = it }
+                }
                 }
             }
         }
@@ -408,12 +481,13 @@ fun Main(
                     val on = tab == i
                     val navTint by animateColorAsState(
                         targetValue = if (on) g.cyan.copy(alpha = if (g.dark) 0.22f else 0.16f) else Color.Transparent,
-                        animationSpec = tween(280, easing = FastOutSlowInEasing), label = "nav-glass-$i"
+                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 520f), label = "nav-glass-$i"
                     )
+                    val (navSrc, navPress) = pressScale()
                     Column(
-                        Modifier.weight(1f).animateContentSize(tween(240)).clip(RoundedCornerShape(22.dp))
+                        Modifier.weight(1f).then(navPress).clip(RoundedCornerShape(22.dp))
                             .background(navTint)
-                            .clickable { tab = i }.padding(vertical = 8.dp),
+                            .clickable(interactionSource = navSrc, indication = null) { tab = i }.padding(vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(icon, color = if (on) g.cyan else g.mute, fontSize = 18.sp)
@@ -609,10 +683,11 @@ fun SendTab(
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 slots.forEachIndexed { i, (key, icon, tint) ->
+                    val (sSrc, sPress) = pressScale()
                     Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(22.dp))
-                            .background(tint.copy(alpha = if (slot == i) 0.30f else 0.13f))
-                            .clickable { slot = i }.padding(vertical = 14.dp),
+                        Modifier.weight(1f).then(sPress).clip(RoundedCornerShape(22.dp))
+                            .background(tint.copy(alpha = if (slot == i) 0.26f else 0.11f))
+                            .clickable(interactionSource = sSrc, indication = null) { slot = i }.padding(vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(icon, fontSize = 20.sp)
@@ -827,7 +902,7 @@ fun ReceiveTab(g: Glass, lang: String, node: NodeHandle) {
                     val exp = wd.optLong("expires_at_unix").takeIf { it > 0 }
                         ?: wd.optLong("expiresAtUnix")
                     if (exp > 0) Text(
-                        t("expires") + ": " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(exp * 1000)),
+                        t("expires") + ": " + fmtStamp(exp * 1000, lang, "HH:mm"),
                         color = g.mute, fontSize = 12.sp
                     )
                     Spacer(Modifier.height(8.dp))
@@ -863,8 +938,7 @@ fun ReceiveTab(g: Glass, lang: String, node: NodeHandle) {
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(file.name, color = g.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(fmtSize(file.length()) + " · " +
-                                SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(Date(file.lastModified())),
+                            Text(fmtSize(file.length(), lang) + " · " + fmtStamp(file.lastModified(), lang, "dd/MM HH:mm"),
                                 color = g.mute, fontSize = 12.sp)
                         }
                         TextButton(onClick = { runCatching { openFile(ctx, file) }
@@ -1019,6 +1093,34 @@ fun SettingsTab(
     var showDiag by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
     var langMenu by remember { mutableStateOf(false) }
+    // ---- قسم التحديثات (محلي على الجهاز) ----
+    var updCur by remember { mutableStateOf("") }
+    var updMsg by remember { mutableStateOf("") }
+    var updOk by remember { mutableStateOf(false) }
+    var updAsset by remember { mutableStateOf("") }
+    var updUrl by remember { mutableStateOf("") }
+    var updRepo by remember { mutableStateOf(UpdPrefs.repo(ctx)) }
+    var updAuto by remember { mutableStateOf(UpdPrefs.auto(ctx)) }
+    var updBusy by remember { mutableStateOf(false) }
+    fun doCheck(silent: Boolean) {
+        if (updBusy) return
+        updBusy = true
+        if (!silent) updMsg = t("checking")
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { Updater.check(updRepo, updCur) }
+            when (r) {
+                is Updater.Result.Found -> { updMsg = t("updFound") + ": " + r.tag; updAsset = r.name; updUrl = r.url; updOk = true }
+                Updater.Result.None -> { updMsg = t("updNone"); updOk = false }
+                Updater.Result.UpToDate -> { updMsg = t("updCurrent"); updOk = true }
+                is Updater.Result.Failed -> { updMsg = if (silent) "" else t("updFailed"); updOk = false }
+            }
+            updBusy = false
+        }
+    }
+    LaunchedEffect(Unit) {
+        updCur = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" }.getOrDefault("")
+        if (UpdPrefs.auto(ctx)) doCheck(true)
+    }
 
     val locPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -1158,6 +1260,70 @@ fun SettingsTab(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(t("familyText"), color = g.mute)
+            }
+        }
+        item {
+            GlassCard(g, Modifier.fillMaxWidth(), g.cyan) {
+                Text(t("updates"), color = g.ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(t("updatesDesc"), color = g.mute, fontSize = 12.5.sp)
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(t("currentVersion"), color = g.mute, fontSize = 13.sp)
+                    Text(updCur, color = g.ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                }
+                if (updMsg.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(updMsg, color = if (updOk) g.ok else g.mute, fontSize = 13.sp)
+                }
+                if (updAsset.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(updAsset, color = g.mute, fontSize = 12.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(8.dp))
+                        Button(onClick = {
+                            scope.launch {
+                                updMsg = t("downloading")
+                                val res = runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        val f = File(ctx.cacheDir, "update.apk")
+                                        Updater.download(updUrl, f)
+                                        Updater.install(ctx, f)
+                                    }
+                                }
+                                val err = res.getOrNull()
+                                if (err != null) { updMsg = err; updOk = false }
+                            }
+                        }) { Text(t("installUpdate")) }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = { doCheck(false) }, enabled = !updBusy, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (updBusy) t("checking") else t("checkUpdate"))
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(t("autoCheck"), color = g.ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text(t("autoCheckDesc"), color = g.mute, fontSize = 11.5.sp)
+                    }
+                    Switch(checked = updAuto, onCheckedChange = { v ->
+                        updAuto = v; UpdPrefs.setAuto(ctx, v)
+                        if (v) doCheck(true)
+                    })
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(t("updSource"), color = g.mute, fontSize = 12.5.sp)
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = updRepo, onValueChange = { updRepo = it; UpdPrefs.setRepo(ctx, it) },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(t("updSourceNote"), color = g.mute, fontSize = 11.5.sp)
             }
         }
         if (note.isNotEmpty()) item { Text(note, color = g.cyan) }

@@ -1,5 +1,9 @@
 package app.continuum.share
 
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -186,11 +190,23 @@ fun isImageName(name: String) = name.lowercase().let {
         it.endsWith(".webp") || it.endsWith(".gif") || it.endsWith(".bmp")
 }
 
-fun fmtSize(n: Long): String {
+/* الأرقام بلغة الواجهة: عربي = أرقام هندية (٠١٢٣٤٥٦٧٨٩)، إنجليزي = لاتينية.
+   التنسيق بـNumberFormat على الـLocale نفسها، مش بخط ثابت. */
+fun loc(lang: String) = if (lang == "ar") Locale("ar", "EG") else Locale.US
+
+fun fmtNum(v: Double, lang: String, decimals: Int = 1): String =
+    java.text.NumberFormat.getNumberInstance(loc(lang)).apply {
+        maximumFractionDigits = decimals; minimumFractionDigits = decimals
+    }.format(v)
+
+fun fmtSize(n: Long, lang: String = "en"): String {
     val u = arrayOf("B", "KB", "MB", "GB", "TB"); var v = n.toDouble(); var i = 0
     while (v >= 1024 && i < 4) { v /= 1024; i++ }
-    return if (i == 0) "$n B" else String.format("%.1f %s", v, u[i])
+    return if (i == 0) fmtNum(n.toDouble(), lang, 0) + " B" else fmtNum(v, lang, 1) + " " + u[i]
 }
+
+fun fmtStamp(ts: Long, lang: String, pattern: String): String =
+    SimpleDateFormat(pattern, loc(lang)).format(Date(ts))
 
 fun fileUri(ctx: Context, file: File): Uri =
     FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)

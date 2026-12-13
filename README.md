@@ -1,8 +1,4 @@
-# ∞ Infinity
-
-Cross-device send/share: one file, no install. The app itself is nameless — the ∞ mark is the identity; `Infinity` / `Infinity Share` is the project name.
-
-Arabic README: [README.ar.md](README.ar.md)
+# ∞
 
 Nameless cross-device send/share application. The approved glass infinity-loop icon is the public identity; `continuum-share` remains only an internal/technical name. Inside the app, a family section presents CONTINUUM. Phase 0 is the shared Rust core and CLI
 test harness; there is intentionally no GUI in this phase.
@@ -46,14 +42,9 @@ test harness; there is intentionally no GUI in this phase.
 ```text
 crates/continuum-send-core/   Shared Rust core (neutral crate name)
 crates/continuum-send-cli/    continuum-share CLI/test harness
-crates/continuum-share-ffi/   UniFFI bindings used by the Android app
-crates/infinity-app/          ∞ single-file app (browser UI + USB sneakernet)
-apps/desktop/                 Tauri desktop shell
-apps/android/                 Android app (Kotlin/Compose + Rust core via UniFFI)
-assets/                       Approved ∞ icon originals and generated sizes
-docs/                         Phase plans and protocol notes
-scripts/                      Build and gate scripts (phase0_gate.py is the exit gate)
+scripts/phase0_gate.py        Real-binary Phase 0 exit gate
 localsend-audit.md            Defect/architecture audit this build follows
+logo-concepts/                User-facing identity exploration (untouched by core work)
 ```
 
 ## Build and test

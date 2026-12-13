@@ -1,3 +1,12 @@
+import java.util.Properties
+import java.io.File
+/* التوقيع: المفاتيح بتتقري من ملف بره المشروع (~/.gradle/infinity-signing.properties).
+   مفيش أي كلمة سر أو keystore جوه الريبو أو في أي ملف بيترفع. */
+val ksProps = Properties().apply {
+    val f = File(System.getProperty("user.home") + "/.gradle/infinity-signing.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -16,6 +25,22 @@ android {
         versionCode = 3
         versionName = "0.3.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+    }
+    signingConfigs {
+        create("release") {
+            if (ksProps.getProperty("storeFile") != null) {
+                storeFile = file(ksProps.getProperty("storeFile")!!)
+                storePassword = ksProps.getProperty("storePassword")
+                keyAlias = ksProps.getProperty("keyAlias")
+                keyPassword = ksProps.getProperty("keyPassword")
+            }
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
     }
     buildFeatures { compose = true }
     packaging {

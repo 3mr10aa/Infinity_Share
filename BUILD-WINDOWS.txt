@@ -1,0 +1,30 @@
+بناء نسخة ويندوز — infinity 0.3.0
+=================================
+
+المحتوى ده هو الشجرة الكاملة للكود: واجهة الويب الجديدة (crates/infinity-app/src/ui.html)،
+وسيرفر الويب المعدّل (web.rs بيرجع الإصدار في /api/state)، وملف GitHub Actions لبناء ويندوز
+(.github/workflows/windows.yml)، والإصدار موحّد على 0.3.0 في crates/infinity-app/Cargo.toml.
+
+مفيش أي مفتاح توقيع ولا كلمة سر ولا سر من أي نوع في الحزمة دي. التوقيع بيتم عندنا بعد البناء.
+
+الطريقة الأولى: GitHub Actions (مش محتاج جهاز ويندوز)
+------------------------------------------------------
+1. ارفع الشجرة على ريبو (أو استخدم الريبو الموجود).
+2. من تبويب Actions اختار windows-build واضغط Run workflow.
+   (بيشتغل كمان أوتوماتيك لو اتعمل push على tag زي v0.3.0.)
+3. نزّل الـartifact اللي اسمه infinity-windows-x64 — جواه infinity.exe.
+
+الطريقة التانية: على جهاز ويندوز
+--------------------------------
+1. نزّل Rust من https://rustup.rs (toolchain stable، MSVC).
+2. من جذر الشجرة:  cargo build --release -p infinity-app
+3. الناتج: target\release\infinity.exe
+   (أيقونة ∞ بتتحقن أوتوماتيك على ويندوز لأن build.rs بيضمّنها هناك بس.)
+
+ملاحظات
+-------
+- الواجهة بتتحقن جوه الباينري وقت البناء (include_str!("ui.html"))، فأي تعديل في ui.html
+  محتاج إعادة بناء.
+- بناء الأندرويد مش جزء من الحزمة دي: الـAPK بيتبني عندنا بـJDK 17 + Android SDK 35،
+  ومفاتيح توقيعه بره الشجرة.
+- نسخة اللينكس: cargo build --release -p infinity-app على لينكس، والناتج target/release/infinity.

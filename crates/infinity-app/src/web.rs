@@ -435,6 +435,7 @@ fn route(app: &Arc<App>, req: &mut Req, out: &mut TcpStream) -> Result<Option<Va
         ("GET", "/api/state") => {
             let info = node.info();
             Ok(Some(json!({
+                "version": env!("CARGO_PKG_VERSION"),
                 "device": info,
                 "devices": node.devices(),
                 "ips": my_ips(),
