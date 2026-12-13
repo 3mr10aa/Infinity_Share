@@ -135,6 +135,8 @@ class MainActivity : ComponentActivity() {
         if (NodeHolder.handle == null) TransferService.start(this)
         // بحث تلقائي عن الأجهزة طول ما إحنا في المقدمة (مفيش حاجة بتشتغل في الخلفية)
         DiscoveryLoop.start()
+        // Quick Share على BLE: مقفول افتراضيًا مع الـtoggle
+        QuickShareBle.start(this)
         // ورق الحائط بيتغيّر من بره التطبيق — بنقراه تاني كل مرة نرجع للمقدمة
         wallpaperTick.intValue++
     }
@@ -142,6 +144,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         DiscoveryLoop.stop()
+        QuickShareBle.stop()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

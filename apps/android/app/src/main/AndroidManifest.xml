@@ -11,6 +11,18 @@
     <!-- مسح QR بكاميرا داخل التطبيق (CameraX). الصلاحية بتتطلب وقت فتح الماسح بس. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- Quick Share على BLE: إعلان على 0xFEF3 ومسح على 0xFE2C (تجريبي، مقفول افتراضيًا).
+         من أندرويد ١٢ الصلاحيات وقت تشغيل، وقبلها BLUETOOTH/BLUETOOTH_ADMIN + الموقع. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="32" />
     <application
         android:label="Infinity"
         android:icon="@mipmap/ic_launcher"
