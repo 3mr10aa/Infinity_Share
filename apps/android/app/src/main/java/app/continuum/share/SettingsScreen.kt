@@ -18,11 +18,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,11 +43,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import uniffi.continuum_share_ffi.NodeHandle
 
 /* الإعدادات: أقسام بعنوانها برّه الكارت، وجوه الكارت صفوف بسطر واحد.
@@ -181,24 +185,51 @@ fun SettingsTab(
     var busy by remember { mutableStateOf(false) }
     var auto by remember { mutableStateOf(UpdPrefs.auto(ctx)) }
     var repo by remember { mutableStateOf(UpdPrefs.repo(ctx)) }
+    var repoDraft by remember { mutableStateOf(repo) }
+    var repoDialog by remember { mutableStateOf(false) }
+    var updPct by remember { mutableStateOf<Int?>(null) }
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
 
     fun oneUpdateFlow() {
         if (busy) return
         busy = true
         updMsg = t("checking")
+        updPct = null
         scope.launch {
             val r = withContext(Dispatchers.IO) { Updater.check(repo, cur) }
             when (r) {
                 is Updater.Result.Found -> {
-                    updMsg = t("updFound") + " · " + r.tag
-                    val err = withContext(Dispatchers.IO) {
+                    updMsg = t("downloading")
+                    // التنزيل: الحالة بتتحدّث بالبايت اللي وصل، وفيه سقف زمني
+                    // عشان ماتفضلش «بينزّل…» واقفة لو الشبكة نامت، وأي خطأ بيظهر مش بيتخفي.
+                    val outcome = withContext(Dispatchers.IO) {
                         runCatching {
                             val f = java.io.File(ctx.cacheDir, "update.apk")
-                            Updater.download(r.url, f)
+                            withTimeout(240_000L) {
+                                Updater.download(r.url, f) { done, total ->
+                                    val pct = if (total > 0) ((done * 100) / total).toInt() else null
+                                    mainHandler.post {
+                                        updPct = pct
+                                        updMsg = t("downloading") + " " +
+                                            if (pct != null) "$pct%" else "${done / 1024} KB"
+                                    }
+                                }
+                            }
                             Updater.install(ctx, f)
-                        }.getOrNull()
+                        }
                     }
-                    if (err != null) updMsg = err
+                    val err = outcome.getOrElse { e ->
+                        if (e is kotlinx.coroutines.TimeoutCancellationException) t("updFailed")
+                        else e.message ?: t("updFailed")
+                    }
+                    if (err != null) {
+                        updMsg = err
+                        updPct = null
+                    } else {
+                        updPct = 100
+                        updMsg = t("updateReady")
+                    }
                 }
                 Updater.Result.None -> updMsg = t("updNone")
                 Updater.Result.UpToDate -> updMsg = t("updCurrent")
@@ -526,6 +557,68 @@ fun SettingsTab(
                         )
                     }
                 )
+                if (busy && updPct != null) {
+                    SettingDivider(g)
+                    Box(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                        LinearProgressIndicator(
+                            progress = { (updPct ?: 0) / 100f },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = g.cyan,
+                            trackColor = g.line
+                        )
+                    }
+                }
+                SettingDivider(g)
+                Box {
+                    SettingRow(
+                        g, t("updSource"),
+                        onClick = { repoDraft = repo; repoDialog = true },
+                        control = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    Updater.repoOf(repo), color = g.ink.copy(alpha = 0.86f),
+                                    fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 132.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                // السهم الحقيقي (‹ في العربي، › في الإنجليزي) — مش نص escape بيترندر حرفيًا
+                                Text(if (rtl) "‹" else "›", color = g.mute, fontSize = 16.sp)
+                            }
+                        }
+                    )
+                    if (repoDialog) {
+                        AlertDialog(
+                            onDismissRequest = { repoDialog = false },
+                            title = { Text(t("updSource")) },
+                            text = {
+                                Column {
+                                    androidx.compose.material3.OutlinedTextField(
+                                        value = repoDraft,
+                                        onValueChange = { repoDraft = it.trim() },
+                                        singleLine = true,
+                                        label = { Text("GitHub") }
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(t("updSourceNote"), color = g.mute, fontSize = 12.sp)
+                                }
+                            },
+                            confirmButton = {
+                                ActionButton(g, t("save"), repoDraft.isNotBlank()) {
+                                    val v = if (repoDraft.contains("github.com")) repoDraft
+                                    else "https://github.com/" + repoDraft.trim('/')
+                                    UpdPrefs.setRepo(ctx, v)
+                                    repo = v
+                                    repoDialog = false
+                                    updMsg = ""
+                                    updPct = null
+                                }
+                            },
+                            dismissButton = {
+                                ActionButton(g, t("cancel")) { repoDialog = false }
+                            }
+                        )
+                    }
+                }
                 SettingDivider(g)
                 SettingRow(
                     g, t("developer"),
