@@ -30,7 +30,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.math.pow
 
 /* خلفية التطبيق: بلور لورق حائط الموبايل، نفس إحساس درج التطبيقات وشريط الإشعارات.
    بنقرا الورق عند الفتح وكل مرة التطبيق يرجع للمقدمة (onResume)، بنصغّره لـ96px،
@@ -40,8 +39,8 @@ import kotlin.math.pow
 
 private const val WP_W = 96
 
-/** ورق الحائط المموّه + سطوع أفتح منطقة فيه (p90). null معناها النظام مش سامح نقراه. */
-class Wallpaper(val image: ImageBitmap?, val lum: Float)
+/** ورق الحائط المموّه + سطوع أفتح منطقة فيه (p90 في sRGB). null معناها النظام مش سامح نقراه. */
+class Wallpaper(val image: ImageBitmap?, val luma: Float)
 
 fun loadWallpaper(ctx: Context): Wallpaper? = runCatching {
     val wm = WallpaperManager.getInstance(ctx)
@@ -49,9 +48,9 @@ fun loadWallpaper(ctx: Context): Wallpaper? = runCatching {
     val src = raw ?: drawableToBitmap(wm.drawable) ?: return@runCatching null
     val h = (src.height.toFloat() * WP_W / src.width.toInt().coerceAtLeast(1)).toInt().coerceAtLeast(1)
     val small = Bitmap.createScaledBitmap(src, WP_W, h, true)
-    val lum = p90Luminance(small)
+    val luma = p90Luma(small)
     val ready = if (Build.VERSION.SDK_INT >= 31) small else boxBlur(small, 6)
-    Wallpaper(ready.asImageBitmap(), lum)
+    Wallpaper(ready.asImageBitmap(), luma)
 }.getOrNull()
 
 private fun drawableToBitmap(d: Drawable?): Bitmap? {
@@ -104,11 +103,12 @@ private fun boxPass(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizo
 }
 
 /**
- * السطوع النسبي عند الشريحة 90 (0..1، فضاء خطي).
+ * الشريحة 90 لسطوع الورق (luma في فضاء sRGB، 0..1).
  * مش المتوسط: المتوسط بيرضى بمناطق فاتحة سايبة لوحدها، والنص اللي يقع عليها بيضيع.
- * الشريحة 90 معناها «أفتح منطقة كبيرة في الورق» — التعتيم بيتحسب عليها.
+ * ومش الفضاء الخطي: المزج على الشاشة بيحصل على القيم المشفّرة (sRGB) مش على الضوء الخطي،
+ * فالرقم اللي بيتحسب عليه التعتيم لازم يكون من نفس الفضاء اللي المزج بيحصل فيه.
  */
-private fun p90Luminance(bmp: Bitmap): Float {
+private fun p90Luma(bmp: Bitmap): Float {
     val w = bmp.width
     val h = bmp.height
     if (w <= 0 || h <= 0) return 0.5f
@@ -117,31 +117,33 @@ private fun p90Luminance(bmp: Bitmap): Float {
     val vals = FloatArray(px.size)
     for (i in px.indices) {
         val p = px[i]
-        val r = lin(((p ushr 16) and 0xFF) / 255f)
-        val g = lin(((p ushr 8) and 0xFF) / 255f)
-        val b = lin((p and 0xFF) / 255f)
-        vals[i] = (0.2126 * r + 0.7152 * g + 0.0722 * b).toFloat()
+        val r = ((p ushr 16) and 0xFF) / 255f
+        val g = ((p ushr 8) and 0xFF) / 255f
+        val b = (p and 0xFF) / 255f
+        vals[i] = 0.2126f * r + 0.7152f * g + 0.0722f * b
     }
     vals.sort()
     return vals[(vals.size * 9 / 10).coerceIn(0, vals.size - 1)]
 }
 
-private fun lin(c: Float): Double = if (c <= 0.04045f) (c / 12.92f).toDouble()
-else (((c + 0.055f) / 1.055f).toDouble().pow(2.4))
-
 /**
- * لون التعتيم فوق البلور، محسوب من أفتح منطقة في الورق (p90):
- * الليلي: نخلّي أفتح منطقة عند سطوع 0.13 → أبيض عليها = تباين 5.3:1.
- * النهاري: نرفع أغمق منطقة لسطوع 0.45 بحد أدنى 0.55 بياض، فالحبر الغامق يفضل مقروء.
- * اتقاس على ٣ ورقات (غامق/فاتح/أبيض): أقل تباين على الخلفية 5.6:1.
+ * لون التعتيم فوق البلور، محسوب في فضاء sRGB (نفس الفضاء اللي المزج بيحصل فيه).
+ * الليلي: بنخفّض أفتح منطقة لسطوع خطي 0.13 → 0.395 في sRGB → أبيض عليها = 5.3:1.
+ * النهاري: بنرفع أغمق منطقة لسطوع خطي 0.45 → 0.70 في sRGB → حبر غامق = 7:1+.
+ * اتقاس على ٣ ورقات (غامق 0.15 / فاتح 0.50 / أبيض 0.96 في sRGB).
  */
-fun scrimFor(dark: Boolean, lum: Float): Color {
-    val l = lum.coerceIn(0.001f, 1f)
+/* التعتيم مرفوض كأساس: الافتراضي صفر (شفاف تمامًا).
+   لو احتاجنا نرجّعه يوم، الرقم ده بس هو اللي بيتغيّر. */
+private const val SCRIM_TARGET = 0f
+
+fun scrimFor(dark: Boolean, luma: Float): Color {
+    if (SCRIM_TARGET <= 0f) return Color.Transparent
+    val w = luma.coerceIn(0.02f, 1f)
     return if (dark) {
-        val a = (1f - 0.13f / l).coerceIn(0.22f, 0.86f)
+        val a = (1f - 0.395f / w).coerceIn(0.10f, 0.72f)
         Color.Black.copy(alpha = a)
     } else {
-        val a = ((0.45f - l) / (1f - l).coerceAtLeast(0.02f)).coerceIn(0.55f, 0.92f)
+        val a = ((0.70f - w) / (1f - w).coerceAtLeast(0.02f)).coerceIn(0.30f, 0.92f)
         Color.White.copy(alpha = a)
     }
 }
@@ -150,7 +152,11 @@ fun scrimFor(dark: Boolean, lum: Float): Color {
 @Composable
 fun WallpaperBackdrop(g: Glass, wp: Wallpaper?, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize().clipToBounds()) {
-        if (wp?.image != null) {
+        // النظام بيعمل التمويه ورا النافذة؟ يبقى مفيش أي خلفية من عندنا خالص:
+        // الورق الحقيقي بيبان مموّه والتطبيق طبقة شفافة فوقه.
+        if (RealWindowBlur.on) {
+            // مفيش طبقة
+        } else if (wp?.image != null) {
             val px = with(LocalDensity.current) { 46.dp.toPx() }
             Image(
                 bitmap = wp.image,
@@ -166,7 +172,7 @@ fun WallpaperBackdrop(g: Glass, wp: Wallpaper?, modifier: Modifier = Modifier) {
                     } else Modifier
                 )
             )
-            Box(Modifier.fillMaxSize().background(scrimFor(g.dark, wp.lum)))
+            Box(Modifier.fillMaxSize().background(scrimFor(g.dark, wp.luma)))
         } else {
             Box(Modifier.fillMaxSize().background(Brush.linearGradient(colors = g.bg)))
         }
