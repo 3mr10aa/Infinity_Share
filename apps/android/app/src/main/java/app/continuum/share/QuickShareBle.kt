@@ -266,7 +266,11 @@ object QuickShareBle {
     private fun startScanning() {
         if (scanCallback != null) return
         val c = ctx ?: return
-        if (!hasPermissions(c)) return
+        if (!hasPermissions(c)) {
+            // مفيش سقوط صامت: السبب بيظهر في الواجهة زي أي حالة تانية
+            note = "bleNoPerm"
+            return
+        }
         val adapter = adapter() ?: return
         if (!adapter.isEnabled) return
         val scanner = adapter.bluetoothLeScanner ?: return

@@ -22,7 +22,10 @@ class TransferService : Service() {
         val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         multicastLock = wifi.createMulticastLock("infinity-discovery").apply {
             setReferenceCounted(false)
-            runCatching { acquire() }
+            // القفل ده شرط للاكتشاف المحلي؛ فشله مايتوهش في صمت
+            runCatching { acquire() }.onFailure {
+                android.util.Log.w("TransferService", "multicast lock not acquired: ${it.message}")
+            }
         }
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(

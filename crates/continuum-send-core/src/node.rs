@@ -717,10 +717,12 @@ impl Node {
             self.identity.tls_fingerprint().to_string(),
         );
         txt.insert("proto".to_string(), PROTOCOL_VERSION.to_string());
+        // مفيش loopback ولا 0.0.0.0 في الإعلان: لو الطرف التاني خد أول عنوان
+        // كان بياخد 127.0.0.1 (list_interfaces بتحطها الأول بعد الترتيب).
         let addresses = list_interfaces()
             .into_iter()
             .filter_map(|iface| match iface.addr {
-                IpAddr::V4(ip) => Some(ip),
+                IpAddr::V4(ip) if !ip.is_loopback() && !ip.is_unspecified() => Some(ip),
                 _ => None,
             })
             .collect();
@@ -759,7 +761,19 @@ impl Node {
                     let Some(device_id) = ad.txt.get("id").cloned() else {
                         continue;
                     };
+                    if ad.port == 0 {
+                        self.diag_note(format!(
+                            "ignored mDNS answer for {device_id}: SRV port is 0"
+                        ));
+                        continue;
+                    }
                     if device_id == self.identity.device_id() {
+                        // نفس الـidentity بتاعتنا: يا إما إحنا، يا إما نسخة تانية من
+                        // التطبيق بنفس البيانات. الفلترة زي ما هي، بس بيسيب أثر.
+                        self.diag_note(format!(
+                            "ignored mDNS answer with our own device id from {}",
+                            source.ip()
+                        ));
                         continue;
                     }
                     let (Some(public_key), Some(fingerprint)) =
@@ -771,12 +785,27 @@ impl Node {
                     {
                         continue;
                     }
+                    // العنوان بيتفلتر **قبل** الاختيار: مش loopback، مش 0.0.0.0،
+                    // ومش عنوان من عناويننا. لو مفيش ولا عنوان صالح، بنشيل الإعلان
+                    // بملاحظة بدل ما نسجل جهاز بعنوان غلط.
+                    let own: Vec<IpAddr> = list_interfaces().iter().map(|i| i.addr).collect();
+                    let usable = ad.addresses.iter().copied().find(|ip| {
+                        !ip.is_loopback() && !ip.is_unspecified() && !own.contains(&IpAddr::V4(*ip))
+                    });
+                    let ip = match usable {
+                        Some(ip) => IpAddr::V4(ip),
+                        None => {
+                            let source_ip = source.ip();
+                            if source_ip.is_loopback() || own.contains(&source_ip) {
+                                self.diag_note(format!(
+                                    "ignored mDNS answer for {device_id}: no usable address (all loopback/own)"
+                                ));
+                                continue;
+                            }
+                            source_ip
+                        }
+                    };
                     self.diagnostics.lock().unwrap().mdns_responses_received += 1;
-                    let ip = ad
-                        .addresses
-                        .first()
-                        .map(|ip| IpAddr::V4(*ip))
-                        .unwrap_or_else(|| source.ip());
                     let info = DeviceInfo {
                         device_id: device_id.clone(),
                         alias: ad

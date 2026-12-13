@@ -387,7 +387,7 @@ pub fn parse_mdns_packet(packet: &[u8]) -> Result<Option<MdnsAdvertisement>> {
         }
         let rdata_start = offset;
         match rtype {
-            12 if name == MDNS_SERVICE => {
+            12 if same_service(&name) => {
                 let (target, _) = decode_dns_name(packet, rdata_start)?;
                 instance = target;
             }
@@ -448,6 +448,13 @@ pub fn parse_mdns_packet(packet: &[u8]) -> Result<Option<MdnsAdvertisement>> {
     }))
 }
 
+/// أسماء DNS-SD مش حساسة لحالة الأحرف، وساعات بتيجي بنقطة في الآخر —
+/// المقارنة الحرفية كانت بترمي إعلانات سليمة بصمت.
+pub fn same_service(name: &str) -> bool {
+    name.trim_end_matches('.')
+        .eq_ignore_ascii_case(MDNS_SERVICE.trim_end_matches('.'))
+}
+
 pub fn is_mdns_query_for_us(packet: &[u8]) -> bool {
     if packet.len() < 12 {
         return false;
@@ -457,7 +464,7 @@ pub fn is_mdns_query_for_us(packet: &[u8]) -> bool {
         return false;
     }
     decode_dns_name(packet, 12)
-        .map(|(name, _)| name == MDNS_SERVICE)
+        .map(|(name, _)| same_service(&name))
         .unwrap_or(false)
 }
 

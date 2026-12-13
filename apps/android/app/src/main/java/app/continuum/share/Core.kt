@@ -138,7 +138,17 @@ fun parseDevices(json: String): List<Device> {
             via = o.optString("lastDiscoveryVia").ifEmpty { null },
             localsend = o.optBoolean("localsendCompatible")
         )
-    }
+    }.filter { d -> d.endpoints.isEmpty() || d.endpoints.any { usableEndpoint(it) } }
+}
+
+/**
+ * عنوان صالح للإرسال: منفذ أكبر من صفر، ومش loopback ولا 0.0.0.0.
+ * (النواة بقت ترفض الحالات دي، وده حزام تاني في الواجهة.)
+ */
+fun usableEndpoint(endpoint: String): Boolean {
+    val port = endpoint.substringAfterLast(':', "").toIntOrNull() ?: 0
+    val host = endpoint.substringBeforeLast(':', "")
+    return port > 0 && host != "0.0.0.0" && !host.startsWith("127.")
 }
 
 fun displayName(ctx: Context, uri: Uri): String {
