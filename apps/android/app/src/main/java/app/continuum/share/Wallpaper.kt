@@ -40,7 +40,7 @@ import kotlin.math.pow
 
 private const val WP_W = 96
 
-/** ورق الحائط المموّه + متوسط سطوعه الخطي. null معناها النظام مش سامح نقراه. */
+/** ورق الحائط المموّه + سطوع أفتح منطقة فيه (p90). null معناها النظام مش سامح نقراه. */
 class Wallpaper(val image: ImageBitmap?, val lum: Float)
 
 fun loadWallpaper(ctx: Context): Wallpaper? = runCatching {
