@@ -11,6 +11,16 @@
     <!-- مسح QR بكاميرا داخل التطبيق (CameraX). الصلاحية بتتطلب وقت فتح الماسح بس. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- مسار أوفلاين بـWi-Fi Direct: الجهازين يلاقوا بعض من غير راوتر ومن غير إنترنت.
+         الصلاحية وقت التشغيل: NEARBY_WIFI_DEVICES على ٣٣+، والموقع قبل كده. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission
+        android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="32" />
+    <uses-feature android:name="android.hardware.wifi.direct" android:required="false" />
     <application
         android:label="Infinity"
         android:icon="@mipmap/ic_launcher"

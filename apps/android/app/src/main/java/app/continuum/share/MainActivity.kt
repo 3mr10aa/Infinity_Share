@@ -135,6 +135,8 @@ class MainActivity : ComponentActivity() {
         if (NodeHolder.handle == null) TransferService.start(this)
         // بحث تلقائي عن الأجهزة طول ما إحنا في المقدمة (مفيش حاجة بتشتغل في الخلفية)
         DiscoveryLoop.start()
+        // مسار أوفلاين: Wi-Fi Direct من غير راوتر ومن غير إنترنت (بيبدأ بعد ٨ ثواني)
+        WifiDirectLink.start(this, NodeHolder.handle)
         // ورق الحائط بيتغيّر من بره التطبيق — بنقراه تاني كل مرة نرجع للمقدمة
         wallpaperTick.intValue++
     }
@@ -142,6 +144,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         DiscoveryLoop.stop()
+        WifiDirectLink.stop()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -1640,6 +1643,12 @@ fun DevicesTab(
                 if (issue.isNotBlank()) {
                     Spacer(Modifier.height(6.dp))
                     Text(t("discoveryIssue") + ": " + issue, color = g.mute, fontSize = 12.sp)
+                }
+                // حالة المسار المباشر (Wi-Fi Direct): بندوّر / متصل / محتاج صلاحية أو واي فاي
+                val wd = WifiDirectLink.note
+                if (wd.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(t(wd), color = g.mute, fontSize = 12.sp)
                 }
                 devices.forEach { d ->
                     DeviceRow(g, lang, d, selected?.deviceId == d.deviceId, { onSelect(d.deviceId) }) {
