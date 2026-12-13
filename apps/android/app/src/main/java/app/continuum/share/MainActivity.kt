@@ -752,6 +752,8 @@ fun Main(
     var alias by remember { mutableStateOf(runCatching { node.alias() }.getOrDefault("")) }
     // خطأ البحث/قراءة الأجهزة — بيتعرض تحت القائمة بدل ما يضيع في صمت
     var devError by remember { mutableStateOf("") }
+    // اسم فريد للجهاز (`Infinity 4K7`) — بيتولّد مرة واحدة ويتحفظ
+    LaunchedEffect(node) { DeviceName.ensure(ctx, node) }
 
     val selected = devices.firstOrNull { it.deviceId == selectedId }
         ?: devices.firstOrNull { it.paired && it.presence == "online-nearby" }
