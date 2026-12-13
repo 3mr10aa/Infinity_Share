@@ -60,5 +60,10 @@ class TransferService : Service() {
         fun start(ctx: Context) {
             ctx.startForegroundService(Intent(ctx, TransferService::class.java))
         }
+
+        /** إيقاف الخدمة — onDestroy بينضّف النود والقفل والإنذار. */
+        fun stop(ctx: Context) {
+            ctx.stopService(Intent(ctx, TransferService::class.java))
+        }
     }
 }

@@ -173,6 +173,8 @@ class MainActivity : ComponentActivity() {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
         TransferService.start(this)
+        // إغلاق ذاتي بعد دقيقة سكون (مفيش نقل + التطبيق مش في المقدمة)
+        IdleShutdown.install(application)
         handleShare(intent)
         setContent { App(shared, wallpaperTick.intValue) }
     }
@@ -708,42 +710,48 @@ fun Main(
         val target = dev.sendTarget!!
         items.forEach { item ->
             val job = addJob(item.name)
+            IdleShutdown.transferStarted()
             scope.launch {
+                // finally: حتى لو الكوروتين اتلغى (الشاشة قفلت)، العدّاد يرجع صفر
                 try {
-                    withContext(Dispatchers.IO) {
-                        when {
-                            target.startsWith("ls:") -> {
-                                val ep = target.removePrefix("ls:")
-                                if (item is SendItem.Text) node.localsendSendText(ep, item.text)
-                                else node.localsendSendFile(ep, (item as SendItem.FileItem).file.absolutePath)
+                    try {
+                        withContext(Dispatchers.IO) {
+                            when {
+                                target.startsWith("ls:") -> {
+                                    val ep = target.removePrefix("ls:")
+                                    if (item is SendItem.Text) node.localsendSendText(ep, item.text)
+                                    else node.localsendSendFile(ep, (item as SendItem.FileItem).file.absolutePath)
+                                }
+                                item is SendItem.Text ->
+                                    if (item.clipboard) node.sendClipboard(target, item.text)
+                                    else node.sendText(target, item.text)
+                                item is SendItem.FileItem && item.folder -> {
+                                    node.sendFolderProgress(target, item.file.absolutePath,
+                                        object : ProgressListener {
+                                            override fun onProgress(json: String) {
+                                                val o = JSONObject(json)
+                                                val total = o.optLong("totalBytes")
+                                                job.progress = if (total > 0)
+                                                    o.optLong("sentBytes").toFloat() / total else null
+                                                job.detail = o.optString("relativePath")
+                                                scope.launch { updateJob(job) }
+                                            }
+                                        })
+                                }
+                                item is SendItem.FileItem && item.clipboardImage ->
+                                    node.sendClipboardFile(target, item.file.absolutePath, item.mime)
+                                item is SendItem.FileItem ->
+                                    node.sendFile(target, item.file.absolutePath, if (item.image) "image" else "file")
                             }
-                            item is SendItem.Text ->
-                                if (item.clipboard) node.sendClipboard(target, item.text)
-                                else node.sendText(target, item.text)
-                            item is SendItem.FileItem && item.folder -> {
-                                node.sendFolderProgress(target, item.file.absolutePath,
-                                    object : ProgressListener {
-                                        override fun onProgress(json: String) {
-                                            val o = JSONObject(json)
-                                            val total = o.optLong("totalBytes")
-                                            job.progress = if (total > 0)
-                                                o.optLong("sentBytes").toFloat() / total else null
-                                            job.detail = o.optString("relativePath")
-                                            scope.launch { updateJob(job) }
-                                        }
-                                    })
-                            }
-                            item is SendItem.FileItem && item.clipboardImage ->
-                                node.sendClipboardFile(target, item.file.absolutePath, item.mime)
-                            item is SendItem.FileItem ->
-                                node.sendFile(target, item.file.absolutePath, if (item.image) "image" else "file")
                         }
+                        job.status = "done"; job.progress = 1f
+                    } catch (e: Exception) {
+                        job.status = "error"; job.detail = e.message ?: ""
                     }
-                    job.status = "done"; job.progress = 1f
-                } catch (e: Exception) {
-                    job.status = "error"; job.detail = e.message ?: ""
+                    updateJob(job)
+                } finally {
+                    IdleShutdown.transferFinished()
                 }
-                updateJob(job)
             }
         }
     }
