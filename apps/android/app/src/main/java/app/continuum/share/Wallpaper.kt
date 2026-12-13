@@ -42,10 +42,11 @@ private const val WP_W = 96
 /** ورق الحائط المموّه + سطوع أفتح منطقة فيه (p90 في sRGB). null معناها النظام مش سامح نقراه. */
 class Wallpaper(val image: ImageBitmap?, val luma: Float)
 
+@Suppress("DEPRECATION")
 fun loadWallpaper(ctx: Context): Wallpaper? = runCatching {
     val wm = WallpaperManager.getInstance(ctx)
-    val raw: Bitmap? = if (Build.VERSION.SDK_INT >= 27) wm.getBitmap() else null
-    val src = raw ?: drawableToBitmap(wm.drawable) ?: return@runCatching null
+    // getDrawable() متاح من API 1؛ بنحوّله لـBitmap بنفسنا (مفيش getBitmap)
+    val src = drawableToBitmap(wm.drawable) ?: return@runCatching null
     val h = (src.height.toFloat() * WP_W / src.width.toInt().coerceAtLeast(1)).toInt().coerceAtLeast(1)
     val small = Bitmap.createScaledBitmap(src, WP_W, h, true)
     val luma = p90Luma(small)

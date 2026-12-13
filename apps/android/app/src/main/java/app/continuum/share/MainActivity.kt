@@ -138,7 +138,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // edge-to-edge: الخلفية بترسم لحد حواف الشاشة الفيزيائية، والمحتوى بس هو اللي بياخد الـinsets
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        androidx.activity.enableEdgeToEdge()
+        // نفس نتيجة enableEdgeToEdge بالـAPIs القديمة: الشرطين شفافين والمحتوى بيمتد تحتهما
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
         // النافذة نفسها من غير أي خلفية: مفيش لون ولا صورة من عندنا ورا المحتوى
         window.setBackgroundDrawable(
             android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
