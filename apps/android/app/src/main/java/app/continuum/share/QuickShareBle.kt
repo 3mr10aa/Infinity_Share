@@ -113,8 +113,7 @@ object QuickShareBle {
         if (running) { reconcile(); return }
         running = true
         note = ""
-        // المسح شغال دايمًا (حتى والـtoggle مقفول) عشان نشوف نبضات Quick Share حقيقية
-        startScanning()
+        // مفيش بلوتوث شغال قبل ما المستخدم يفعّل الـtoggle: المسح والإعلان مع بعض
         reconcile()
         main.postDelayed(tick, TICK_MS)
     }
@@ -139,21 +138,24 @@ object QuickShareBle {
 
     // --------------------------------------------------------------- البوابة
 
-    /** بنعلن بس لو فيه سبب؛ ومفيش سبب = مفيش بث. */
+    /**
+     * الـtoggle هو المفتاح الوحيد: مقفول = مفيش مسح ومفيش إعلان ومفيش صلاحية شغالة.
+     * مفتوح + صلاحية = مسح وإعلان. غير كده الحالة بتقول السبب.
+     */
     private fun reconcile() {
         if (!running) return
         val c = ctx ?: return
-        val wanted = enabled(c) || qrOpen ||
-            (pulseAt > 0 && System.currentTimeMillis() - pulseAt < WINDOW_MS)
-        if (!wanted) {
+        if (!enabled(c)) {
+            if (scanCallback != null) stopScanning()
             if (advertising) stopAdvertising()
-            if (note != "blePulse" && note != "bleOff") note = ""
-            return
-        }
-        if (!hasPermissions(c)) {
             note = "bleOff"
             return
         }
+        if (!hasPermissions(c)) {
+            note = "bleNoPerm"
+            return
+        }
+        if (scanCallback == null) startScanning()
         startAdvertising()
     }
 
