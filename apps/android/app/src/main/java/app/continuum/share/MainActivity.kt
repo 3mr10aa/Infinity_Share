@@ -851,23 +851,14 @@ fun Main(
             val navItems = listOf("send" to "\u21E7", "receive" to "\u21E9", "devices" to "\u25C9", "settings" to "\u2699")
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val itemW = maxWidth / navItems.size
-                val density = androidx.compose.ui.platform.LocalDensity.current
-                // في العربي الترتيب البصري معكوس (التاب الأول على اليمين)، والعدسة لازم
-                // تتحرك مع الصباع مش عكسه — فالمكان بيتحسب من اتجاه التخطيط.
-                val navRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
-                fun tabToX(i: Int): Dp = itemW * (if (navRtl) navItems.size - 1 - i else i)
-                fun xToTab(x: Float): Int {
-                    val w = with(density) { itemW.toPx() }.coerceAtLeast(1f)
-                    val raw = (x / w).roundToInt().coerceIn(0, navItems.size - 1)
-                    return if (navRtl) navItems.size - 1 - raw else raw
-                }
-                val target = tabToX(tab)
+                val target = itemW * tab
                 val lensX by animateDpAsState(
                     targetValue = target,
                     animationSpec = spring(dampingRatio = 0.62f, stiffness = 300f),
                     label = "nav-lens-x"
                 )
                 // العدسة لزجة: تتسحب بالإيد على الشريط، ولما تسيبها تلزق على أقرب تاب
+                val density = androidx.compose.ui.platform.LocalDensity.current
                 val motionOn = LocalMotion.current
                 val itemPx = with(density) { itemW.toPx() }
                 var lensDragPx by remember { mutableStateOf<Float?>(null) }
@@ -924,7 +915,7 @@ fun Main(
                 }
                 Row(
                     Modifier.fillMaxWidth().height(58.dp)
-                        .pointerInput(itemPx, navItems.size, navRtl) {
+                        .pointerInput(itemPx, navItems.size) {
                             detectDragGestures(
                                 onDragStart = {
                                     lensDragPx = (restPx)
@@ -935,7 +926,8 @@ fun Main(
                                     lensDragPx = ((lensDragPx ?: restPx) + delta.x).coerceIn(0f, maxX)
                                 },
                                 onDragEnd = {
-                                    val idx = xToTab(lensDragPx ?: restPx)
+                                    val idx = (((lensDragPx ?: restPx) / itemPx).roundToInt())
+                                        .coerceIn(0, navItems.size - 1)
                                     lensDragPx = null
                                     tab = idx
                                 },
@@ -964,12 +956,8 @@ fun Main(
                         Column(
                             Modifier.weight(1f).then(nPress).fillMaxHeight()
                                 .padding(horizontal = 2.dp, vertical = 5.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                // التاب النشط: قرص خفيف تحته + حبر كامل — مش لون بس
-                                .background(
-                                    if (on) Color.White.copy(alpha = if (g.dark) 0.10f else 0.62f)
-                                    else Color.Transparent
-                                )
+                                // التاب النشط: حبر أفتح + وزن خط أعلى بس. المستطيل الصغير
+                                // اللي كان جوه الكبسولة اتشال — الكبسولة نفسها زي ما هي
                                 .clickable(interactionSource = nSrc, indication = null) { tab = i },
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center

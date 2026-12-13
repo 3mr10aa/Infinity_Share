@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- الأيقونة شفافة بالكامل: القطرة بس، مفيش أي مربع أو لون وراها -->
-    <color name="ic_launcher_background">@android:color/transparent</color>
+    <color name="ic_launcher_background">#0B0F1A</color>
 </resources>
