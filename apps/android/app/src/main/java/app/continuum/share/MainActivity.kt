@@ -625,7 +625,8 @@ fun App(shared: MutableList<SharedItem>, wallpaperTick: Int = 0) {
             // مفيش خلفية خاصة بالتطبيق: لو النظام بيعمل التمويه ورا النافذة، اللي بيبان
             // هو ورق الحائط الحقيقي والتطبيق طبقة شفافة فوقه. الجذر نفسه شفاف.
             Box(Modifier.fillMaxSize()) {
-                LiquidBackdrop(g, wp)
+                // سطح زجاج واحد للتطبيق كله: ورق حائط مضبب + تينت ٢٥٪ + لمعة وحافة علوية
+                AppGlassLayer(g, wp)
                 val n = node
                 if (n == null) {
                     Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {

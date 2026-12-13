@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -32,12 +33,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /* خلفية التطبيق: بلور لورق حائط الموبايل، نفس إحساس درج التطبيقات وشريط الإشعارات.
-   بنقرا الورق عند الفتح وكل مرة التطبيق يرجع للمقدمة (onResume)، بنصغّره لـ96px،
+   بنقرا الورق عند الفتح وكل مرة التطبيق يرجع للمقدمة (onResume)، بنصغّره لـ72px،
    وبنموّه: RenderEffect على أندرويد 12+، وbox blur على 8..11.
    فوقه طبقة تعتيم لونها وكثافتها بتتحسب من سطوع الورق نفسه، مش رقم ثابت،
    عشان النص يفضل مقروء على ورق فاتح وغامق بنفس الكود. */
 
-private const val WP_W = 96
+private const val WP_W = 72
 
 /** ورق الحائط المموّه + سطوع أفتح منطقة فيه (p90 في sRGB). null معناها النظام مش سامح نقراه. */
 class Wallpaper(val image: ImageBitmap?, val luma: Float)
@@ -50,7 +51,7 @@ fun loadWallpaper(ctx: Context): Wallpaper? = runCatching {
     val h = (src.height.toFloat() * WP_W / src.width.toInt().coerceAtLeast(1)).toInt().coerceAtLeast(1)
     val small = Bitmap.createScaledBitmap(src, WP_W, h, true)
     val luma = p90Luma(small)
-    val ready = if (Build.VERSION.SDK_INT >= 31) small else boxBlur(small, 6)
+    val ready = if (Build.VERSION.SDK_INT >= 31) small else boxBlur(small, 10)
     Wallpaper(ready.asImageBitmap(), luma)
 }.getOrNull()
 
@@ -162,7 +163,7 @@ fun WallpaperBackdrop(g: Glass, wp: Wallpaper?, modifier: Modifier = Modifier) {
         // نافذة التطبيق مش translucent، فلو ماعندناش طبقة اللي بيبان هو أسود،
         // وده بالظبط العيب اللي بنصلحه. الشكل واحد في الحالتين، ومفيش تعتيم.
         if (wp?.image != null) {
-            val px = with(LocalDensity.current) { 46.dp.toPx() }
+            val px = with(LocalDensity.current) { 84.dp.toPx() }
             Image(
                 bitmap = wp.image,
                 contentDescription = null,
@@ -198,6 +199,45 @@ fun WallpaperBackdrop(g: Glass, wp: Wallpaper?, modifier: Modifier = Modifier) {
                 )
             )
         )
+    }
+}
+
+/** تينت سطح الزجاج الواحد للتطبيق فوق البلور */
+private const val GLASS_TINT = 0.25f
+
+/**
+ * سطح الزجاج الواحد للتطبيق: طبقة واحدة تحت كل حاجة (مش كروت).
+ * ورق حائط مضبب بدرجة أقوى + تينت أبيض ٢٥٪ فوقه + لمعة ضوء من فوق + حافة شعرية علوية.
+ * لو قراءة الورق فشلت، التينت بيفضل يبان فوق ورق الحائط اللي النظام بيرسمه
+ * (البلور مش متاح ساعتها) — ومفيش أي رجوع لخلفية معتمة.
+ * البلور بيتحسب مرة واحدة على صورة الورق المصغّرة وقت القراءة، مش كل فريم.
+ */
+@Composable
+fun AppGlassLayer(g: Glass, wp: Wallpaper?, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize().clipToBounds()) {
+        WallpaperBackdrop(g, wp)
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            // القزاز نفسه: تينت أبيض خفيف فوق البلور
+            drawRect(Color.White.copy(alpha = GLASS_TINT))
+            // لمعة ضوء نازلة من فوق
+            drawRect(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (g.dark) 0.10f else 0.20f),
+                        Color.Transparent
+                    ),
+                    startY = 0f,
+                    endY = size.height * 0.42f
+                )
+            )
+            // حافة شعرية علوية
+            drawLine(
+                color = Color.White.copy(alpha = if (g.dark) 0.30f else 0.55f),
+                start = Offset(0f, 0f),
+                end = Offset(size.width, 0f),
+                strokeWidth = 1.dp.toPx()
+            )
+        }
     }
 }
 
