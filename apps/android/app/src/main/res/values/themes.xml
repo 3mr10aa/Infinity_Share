@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ثيم شفاف: النظام بيرسم ورق الحائط الحقيقي ورا التطبيق (بدون أي صلاحية)،
+         ومفيش خلفية معتمة ولا إطار. المحتوى هو اللي بيرسم فوق الورق. -->
+    <style name="Theme.Infinity" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowShowWallpaper">true</item>
+    </style>
+</resources>

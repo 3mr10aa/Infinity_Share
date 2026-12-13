@@ -760,8 +760,10 @@ fun Main(
 
     Column(
         Modifier.fillMaxSize()
-            // الحشو من النظام: الشرطين + النوتش + مؤشر الإيماءات، والمحتوى مش بيتغطّى
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            // الحشو من النظام: شريط الحالة + شريط التنقل + النوتش، والمحتوى مش بيتغطّى
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .windowInsetsPadding(WindowInsets.displayCutout)
             .padding(top = 6.dp, bottom = 2.dp, start = 14.dp, end = 14.dp)
     ) {
         // Floating identity header: a layered glass surface shared across all tabs.
@@ -849,14 +851,23 @@ fun Main(
             val navItems = listOf("send" to "\u21E7", "receive" to "\u21E9", "devices" to "\u25C9", "settings" to "\u2699")
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val itemW = maxWidth / navItems.size
-                val target = itemW * tab
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                // في العربي الترتيب البصري معكوس (التاب الأول على اليمين)، والعدسة لازم
+                // تتحرك مع الصباع مش عكسه — فالمكان بيتحسب من اتجاه التخطيط.
+                val navRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
+                fun tabToX(i: Int): Dp = itemW * (if (navRtl) navItems.size - 1 - i else i)
+                fun xToTab(x: Float): Int {
+                    val w = with(density) { itemW.toPx() }.coerceAtLeast(1f)
+                    val raw = (x / w).roundToInt().coerceIn(0, navItems.size - 1)
+                    return if (navRtl) navItems.size - 1 - raw else raw
+                }
+                val target = tabToX(tab)
                 val lensX by animateDpAsState(
                     targetValue = target,
                     animationSpec = spring(dampingRatio = 0.62f, stiffness = 300f),
                     label = "nav-lens-x"
                 )
                 // العدسة لزجة: تتسحب بالإيد على الشريط، ولما تسيبها تلزق على أقرب تاب
-                val density = androidx.compose.ui.platform.LocalDensity.current
                 val motionOn = LocalMotion.current
                 val itemPx = with(density) { itemW.toPx() }
                 var lensDragPx by remember { mutableStateOf<Float?>(null) }
@@ -913,7 +924,7 @@ fun Main(
                 }
                 Row(
                     Modifier.fillMaxWidth().height(58.dp)
-                        .pointerInput(itemPx, navItems.size) {
+                        .pointerInput(itemPx, navItems.size, navRtl) {
                             detectDragGestures(
                                 onDragStart = {
                                     lensDragPx = (restPx)
@@ -924,8 +935,7 @@ fun Main(
                                     lensDragPx = ((lensDragPx ?: restPx) + delta.x).coerceIn(0f, maxX)
                                 },
                                 onDragEnd = {
-                                    val idx = (((lensDragPx ?: restPx) / itemPx).roundToInt())
-                                        .coerceIn(0, navItems.size - 1)
+                                    val idx = xToTab(lensDragPx ?: restPx)
                                     lensDragPx = null
                                     tab = idx
                                 },

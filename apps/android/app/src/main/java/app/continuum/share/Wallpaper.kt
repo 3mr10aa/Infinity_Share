@@ -179,7 +179,8 @@ fun WallpaperBackdrop(g: Glass, wp: Wallpaper?, modifier: Modifier = Modifier) {
             )
             Box(Modifier.fillMaxSize().background(scrimFor(g.dark, wp.luma)))
         } else {
-            Box(Modifier.fillMaxSize().background(Brush.linearGradient(colors = g.bg)))
+            // مفيش ورق مقروء؟ مفيش أي خلفية من عندنا: ورق الحائط الحقيقي بيبان من الشباك
+            // (windowShowWallpaper في الثيم)، فمفيش خلفية غامقة بديلة.
         }
         // تينت أسود موحّد خفيف جدًا: يهدّي الورق من غير ما يبقى تعتيم
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = TINT_ALPHA)))
