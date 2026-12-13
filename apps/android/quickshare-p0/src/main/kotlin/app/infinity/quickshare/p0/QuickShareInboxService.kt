@@ -28,6 +28,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.security.SecureRandom
@@ -128,6 +129,7 @@ public class QuickShareInboxService : Service() {
         advertiseHandle = handle
         Log.i(TAG, "Quick Share receiver listening on port $port as ${handle.instanceName}")
         watchConnections(receiver)
+        watchReceiveWindow()
     }
 
     private fun watchConnections(receiver: TcpReceiverServer) {
@@ -142,6 +144,29 @@ public class QuickShareInboxService : Service() {
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * نافذة الاستقبال محدودة: لما الوقت يخلص بنقفل المفتاح ونوقف الخدمة،
+     * فالإشعار بيختفي والاستقبال التلقائي بيقف لوحده.
+     */
+    private fun watchReceiveWindow() {
+        scope.launch {
+            val remaining = QuickSharePrefs.remainingMillis(this@QuickShareInboxService)
+            if (remaining <= 0L) {
+                Log.i(TAG, "نافذة الاستقبال خلصت قبل ما نبدأ — بنوقف")
+                QuickSharePrefs.setEnabled(this@QuickShareInboxService, false)
+                stopSelf()
+                return@launch
+            }
+            delay(remaining)
+            Log.i(
+                TAG,
+                "نافذة الاستقبال خلصت (${QuickSharePrefs.RECEIVE_WINDOW_MINUTES} دقيقة) — بنقفل المفتاح ونوقف الخدمة",
+            )
+            QuickSharePrefs.setEnabled(this@QuickShareInboxService, false)
+            stopSelf()
         }
     }
 
@@ -162,7 +187,9 @@ public class QuickShareInboxService : Service() {
         private const val TAG = "QuickShareP0"
         private const val CHANNEL_ID = "quickshare-p0"
         private const val CHANNEL_NAME = "Quick Share (تجربة)"
-        private const val NOTIFICATION_TEXT = "مستقبل Quick Share شغال للتجربة"
+        // مش const: النص بيتبني من مدة النافذة عشان ما يتكررش الرقم في مكانين.
+        private val NOTIFICATION_TEXT =
+            "مستقبل Quick Share شغال — بيقفل لوحده بعد " + QuickSharePrefs.RECEIVE_WINDOW_MINUTES + " دقيقة"
         private const val NOTIFICATION_ID = 7710
 
         public fun stop(context: Context) {

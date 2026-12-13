@@ -31,6 +31,7 @@
 
 1. مفتاح **«استقبال Quick Share (تجريبي)»** في إعدادات Infinity → قسم «استلام». **مقفول افتراضيًا**.
    لما يتفتح بيبدأ الخدمة، ولما يتقفل بيوقفها. و`QuickShareBootProvider` (ContentProvider) بيتعمل له إنشاء مع بدء العملية، بس بيقرا المفتاح الأول — لو مقفول مش بيشغّل حاجة.
+   **نافذة زمنية**: المفتاح بيقفل لوحده بعد **15 دقيقة** (`QuickSharePrefs.RECEIVE_WINDOW_MINUTES`)، الخدمة بتقف والإشعار بيختفي. الوقت متسجل في التفضيلات، فلو العملية اتقتلت ورجعت بعد النافذة الخدمة مش هتشتغل.
 2. `QuickShareInboxService` بيفتح foreground service بنوع `connectedDevice` وبإشعار خاص بيه.
 3. بيفتح `TcpReceiverServer` (من `core-protocol`) على منفذ عابر، ويعلن نفسه عبر `Discovery.advertise()` باسم الجهاز = `Prefs.alias` بتاع Infinity مقصوص على 19 بايت UTF-8.
 4. كل ملف بيوصل بيتكتب في `<inbox>/.quickshare-<id>-<name>.part` عبر `InboxDestinationFactory`، وعند آخر chunk بيتعمل rename لاسم نهائي في نفس مجلد الـinbox — فالملف يظهر في لستة Infinity الحالية من غير أي تعديل في كودها.
