@@ -105,39 +105,40 @@ object RealWindowBlur {
 
 class MainActivity : ComponentActivity() {
     private val shared = mutableStateListOf<SharedItem>()
+    // بيتغيّر كل مرة نرجع للمقدمة، فالخلفية بتقرا ورق الحائط من جديد
+    private val wallpaperTick = androidx.compose.runtime.mutableIntStateOf(0)
 
     /** تمويه النظام ورا النافذة: بيشتغل بس لو الـcompositor مفعّله، ومفيش أي التقاط شاشة. */
     private fun applyWindowBlur(enabled: Boolean) {
         runCatching {
-            if (enabled) {
-                window.setBackgroundBlurRadius(64)
-                window.setBackgroundDrawable(
-                    android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
-                )
-            } else {
-                window.setBackgroundBlurRadius(0)
-                window.setBackgroundDrawable(
-                    android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK)
-                )
-            }
+            // النافذة نفسها شفافة في الحالتين: البلور اللي بنرسمه جوه التطبيق هو الخلفية،
+            // ومفيش داعي لخلفية سودا مصمتة ورا المحتوى (كانت بتعمل شريط أسود تحت الستاتس بار).
+            if (enabled) window.setBackgroundBlurRadius(64) else window.setBackgroundBlurRadius(0)
+            window.setBackgroundDrawable(
+                android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+            )
             RealWindowBlur.on = enabled
         }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {
-            WindowCompat.getInsetsController(window, window.decorView).apply {
-                hide(WindowInsetsCompat.Type.systemBars())
-                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            }
-        }
+        // الشرطين شفافين وفوقهم المحتوى (زي واتساب). مفيش hide هنا: الإخفاء الكامل
+        // هو اللي كان بيسيب فراغ فوق على سامسونج. لون الأيقونات بيتظبط من Compose
+        // حسب ثيم التطبيق (فاتح/غامق).
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // ورق الحائط بيتغيّر من بره التطبيق — بنقراه تاني كل مرة نرجع للمقدمة
+        wallpaperTick.intValue++
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // edge-to-edge: الخلفية بترسم لحد حواف الشاشة الفيزيائية، والمحتوى بس هو اللي بياخد الـinsets
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        androidx.activity.enableEdgeToEdge()
         // تمويه محتوى النظام اللي ورا النافذة (أندرويد 12+ وبس لو النظام بيدعمه).
         // مفيش أي التقاط شاشة ولا صلاحية زيادة: ده compositor بتاع النظام.
         if (Build.VERSION.SDK_INT >= 31) {
@@ -150,13 +151,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        // fullscreen: الشريطين مخفيين بالكامل، وبيظهروا بس بسحب من الحافة وبيرجعوا يختفوا لوحدهم
+        // الشريطين شفافين وبيترسموا فوق الخلفية المموّهة، والمحتوى بياخد مساحته من الـinsets
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.systemBars())
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            show(WindowInsetsCompat.Type.systemBars())
         }
-        if (Build.VERSION.SDK_INT >= 28) {
-            window.attributes = window.attributes.apply {
+        // النوتش/الكَت أوت: المحتوى يمتد لحواف الشاشة في كل الاتجاهات، والحشو بيتحسب في Compose
+        window.attributes = window.attributes.apply {
+            if (Build.VERSION.SDK_INT >= 30) {
+                layoutInDisplayCutoutMode =
+                    android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else if (Build.VERSION.SDK_INT >= 28) {
                 layoutInDisplayCutoutMode =
                     android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
@@ -166,7 +170,7 @@ class MainActivity : ComponentActivity() {
         ) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
         TransferService.start(this)
         handleShare(intent)
-        setContent { App(shared) }
+        setContent { App(shared, wallpaperTick.intValue) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -536,35 +540,13 @@ fun GlassCard(g: Glass, modifier: Modifier = Modifier, tint: Color? = null, stro
 }
 
 @Composable
-fun LiquidBackdrop(g: Glass, modifier: Modifier = Modifier) {
-    val ctx = LocalContext.current
-    val motionEnabled = remember {
-        android.provider.Settings.Global.getFloat(
-            ctx.contentResolver,
-            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
-        ) > 0f
-    }
-    val motion = rememberInfiniteTransition(label = "liquid-backdrop")
-    val animatedPhase by motion.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(22000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ), label = "liquid-phase"
-    )
-    val phase = if (motionEnabled) animatedPhase else 0.4f
-    Canvas(modifier.fillMaxSize()) {
-        val w = size.width
-        val h = size.height
-        // أسود صافي 100% — الضوء الحيّ بيعيش جوه الألواح بس
-        // لو النظام بيعمل blur حقيقي ورانا، القاعدة تبقى شفافة جزئيًا عشان يبان
-        if (g.dark) drawRect(if (RealWindowBlur.on) Color.Black.copy(alpha = 0.55f) else Color.Black)
-        else drawRect(Brush.linearGradient(colors = g.bg, start = Offset(0f, 0f), end = Offset(w * 0.28f, h)))
-    }
+fun LiquidBackdrop(g: Glass, wp: Wallpaper? = null, modifier: Modifier = Modifier) {
+    // القاعدة بقت بلور ورق الحائط بدل الأسود المصمت
+    WallpaperBackdrop(g, wp, modifier)
 }
 
 @Composable
-fun App(shared: MutableList<SharedItem>) {
+fun App(shared: MutableList<SharedItem>, wallpaperTick: Int = 0) {
     val ctx = LocalContext.current
     var themePref by remember { mutableStateOf(Prefs.theme(ctx)) }
     var lang by remember { mutableStateOf(Prefs.lang(ctx)) }
@@ -574,6 +556,19 @@ fun App(shared: MutableList<SharedItem>) {
 
     var node by remember { mutableStateOf<NodeHandle?>(null) }
     var nodeError by remember { mutableStateOf("") }
+    // ورق الحائط: بيتقرا أول مرة وكل مرة التطبيق يرجع للمقدمة
+    val wp = rememberWallpaper(wallpaperTick)
+    val view = androidx.compose.ui.platform.LocalView.current
+    // لون أيقونات الشرطين يتبع ثيم التطبيق نفسه، مش ثيم النظام
+    SideEffect {
+        val w = (view.context as? android.app.Activity)?.window
+        if (w != null) {
+            WindowCompat.getInsetsController(w, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         try { node = withContext(Dispatchers.IO) { NodeHolder.init(ctx) } }
         catch (e: Exception) { nodeError = e.message ?: "core failed" }
@@ -609,7 +604,7 @@ fun App(shared: MutableList<SharedItem>) {
                 LocalLightPhase provides lightPhase
             ) {
             Box(Modifier.fillMaxSize().background(Brush.linearGradient(g.bg))) {
-                LiquidBackdrop(g)
+                LiquidBackdrop(g, wp)
                 val n = node
                 if (n == null) {
                     Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
@@ -738,7 +733,8 @@ fun Main(
 
     Column(
         Modifier.fillMaxSize()
-            .displayCutoutPadding()
+            // الحشو من النظام: الشرطين + النوتش + مؤشر الإيماءات، والمحتوى مش بيتغطّى
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(top = 6.dp, bottom = 2.dp, start = 14.dp, end = 14.dp)
     ) {
         // Floating identity header: a layered glass surface shared across all tabs.
@@ -787,7 +783,7 @@ fun Main(
         var navPos by remember { mutableStateOf(Offset.Zero) }
         Box(
             Modifier.fillMaxWidth()
-                .padding(bottom = 22.dp, top = 8.dp)
+                .padding(bottom = 10.dp, top = 8.dp)
                 .onGloballyPositioned { navPos = it.positionInWindow() }
                 .shadow(18.dp, RoundedCornerShape(30.dp), clip = false,
                     ambientColor = Color.Black.copy(alpha = 0.35f), spotColor = Color.Black.copy(alpha = 0.25f))
@@ -911,19 +907,45 @@ fun Main(
                         },
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
+                    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
                     navItems.forEachIndexed { i, (key, icon) ->
                         val on = tab == i
                         val (nSrc, nPress) = pressScale()
+                        val label = t(key)
+                        // المقاس من أطول كلمة: بنقيس النص الحقيقي ونصغّره بالظبط لو مش داخل.
+                        // مفيش قص ولا «...» — الاسم بيبان كامل على أي مقاس شاشة أو حجم خط.
+                        val baseStyle = androidx.compose.ui.text.TextStyle(
+                            fontFamily = appFont(lang), fontSize = 11.5.sp,
+                            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                        val measured = measurer.measure(
+                            text = label, style = baseStyle, maxLines = 1, softWrap = false
+                        )
+                        val avail = with(density) { (itemW - 10.dp).toPx() }.coerceAtLeast(1f)
+                        val fit = if (measured.size.width > avail) avail / measured.size.width else 1f
+                        val size = (11.5f * fit).coerceIn(8.2f, 11.5f)
                         Column(
                             Modifier.weight(1f).then(nPress).fillMaxHeight()
-                                .clip(RoundedCornerShape(24.dp))
+                                .padding(horizontal = 2.dp, vertical = 5.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                // التاب النشط: قرص خفيف تحته + حبر كامل — مش لون بس
+                                .background(
+                                    if (on) Color.White.copy(alpha = if (g.dark) 0.10f else 0.62f)
+                                    else Color.Transparent
+                                )
                                 .clickable(interactionSource = nSrc, indication = null) { tab = i },
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
                             Text(icon, color = if (on) g.ink else g.mute, fontSize = 17.sp)
-                            Text(t(key), color = if (on) g.ink else g.mute, fontSize = 11.5.sp,
-                                fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                            Text(
+                                label, color = if (on) g.ink else g.mute,
+                                fontSize = size.sp,
+                                fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
                     }
                 }
