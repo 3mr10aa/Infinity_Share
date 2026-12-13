@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -755,6 +756,16 @@ fun Main(
         return job
     }
     fun updateJob(job: Job) { jobs = jobs.map { if (it.id == job.id) job.copy() else it } }
+    // مستمع تقدّم واحد للمجلد والملف: بيحدّث النسبة المئوية والاسم الجاري في نفس الجوب
+    fun progressFor(job: Job) = object : ProgressListener {
+        override fun onProgress(json: String) {
+            val o = JSONObject(json)
+            val total = o.optLong("totalBytes")
+            job.progress = if (total > 0) o.optLong("sentBytes").toFloat() / total else null
+            job.detail = o.optString("relativePath")
+            scope.launch { updateJob(job) }
+        }
+    }
 
     // Poll devices + SAS so presence and pairing stay live.
     LaunchedEffect(Unit) {
@@ -792,6 +803,9 @@ fun Main(
             scope.launch {
                 // finally: حتى لو الكوروتين اتلغى (الشاشة قفلت)، العدّاد يرجع صفر
                 try {
+                    // NonCancellable: لو الشاشة اتقفلت في نص النقل، النقل بيكمل والجوب
+                    // بيتقفل — مش يفضل «جارٍ» للأبد.
+                    withContext(NonCancellable) {
                     try {
                         withContext(Dispatchers.IO) {
                             when {
@@ -803,30 +817,22 @@ fun Main(
                                 item is SendItem.Text ->
                                     if (item.clipboard) node.sendClipboard(target, item.text)
                                     else node.sendText(target, item.text)
-                                item is SendItem.FileItem && item.folder -> {
-                                    node.sendFolderProgress(target, item.file.absolutePath,
-                                        object : ProgressListener {
-                                            override fun onProgress(json: String) {
-                                                val o = JSONObject(json)
-                                                val total = o.optLong("totalBytes")
-                                                job.progress = if (total > 0)
-                                                    o.optLong("sentBytes").toFloat() / total else null
-                                                job.detail = o.optString("relativePath")
-                                                scope.launch { updateJob(job) }
-                                            }
-                                        })
-                                }
                                 item is SendItem.FileItem && item.clipboardImage ->
                                     node.sendClipboardFile(target, item.file.absolutePath, item.mime)
+                                // ملف أو مجلد: نفس المدخل، وفيه نسبة مئوية حقيقية بالبايت
                                 item is SendItem.FileItem ->
-                                    node.sendFile(target, item.file.absolutePath, if (item.image) "image" else "file")
+                                    node.sendFolderProgress(target, item.file.absolutePath, progressFor(job))
                             }
                         }
                         job.status = "done"; job.progress = 1f
+                        status = t("done") + ": " + item.name
                     } catch (e: Exception) {
                         job.status = "error"; job.detail = e.message ?: ""
                     }
+                    // مفيش جوب يفضل «جارٍ» للأبد: أي خروج — نجاح أو فشل أو إلغاء — بيقفل الحالة
+                    if (job.status == "running") job.status = "error"
                     updateJob(job)
+                    }
                 } finally {
                     IdleShutdown.transferFinished()
                 }

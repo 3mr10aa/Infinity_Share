@@ -1762,6 +1762,17 @@ impl Node {
         prepared: PreparedPayload,
         options: SendOptions,
     ) -> Result<TransferReceipt> {
+        self.send_prepared_with_progress(peer, prepared, options, &mut |_, _| {})
+    }
+
+    /// نفس `send_prepared`، بس بيبلّغ تقدّم بالبايت (المرسل، الإجمالي) كل ~١٢٠ مللي.
+    pub fn send_prepared_with_progress(
+        &self,
+        peer: &str,
+        prepared: PreparedPayload,
+        options: SendOptions,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<TransferReceipt> {
         let started = Instant::now();
         let (known, endpoint) = self.resolve_peer(peer)?;
         let transfer_id = prepared.transfer_id(self.identity.device_id());
@@ -1917,6 +1928,14 @@ impl Node {
                 Ok(())
             }));
         }
+        // تقدّم حقيقي: بنقرا العدّاد المشترك اللي الـworkers بيحدّثوه، من غير ما
+        // نلمس مسار الإرسال نفسه. لو النقل خلص قبل أول قراءة مفيش تقرير — الواجهة
+        // بتقفل الجوب على ١٠٠٪ في الحالتين.
+        let total_payload_bytes = prepared.descriptor.size;
+        while !handles.iter().all(|handle| handle.is_finished()) {
+            progress(sent_bytes.load(Ordering::SeqCst) as u64, total_payload_bytes);
+            thread::sleep(Duration::from_millis(120));
+        }
         let mut first_error: Option<String> = None;
         for handle in handles {
             match handle.join() {
@@ -1978,6 +1997,19 @@ impl Node {
     ) -> Result<TransferReceipt> {
         let prepared = PreparedPayload::from_file(path, kind, None, DEFAULT_CHUNK_SIZE)?;
         self.send_prepared(peer, prepared, options)
+    }
+
+    /// إرسال ملف واحد مع تقرير تقدّم بالبايت (نفس فكرة المجلد، لملف واحد).
+    pub fn send_file_with_progress(
+        &self,
+        peer: &str,
+        path: &std::path::Path,
+        kind: PayloadKind,
+        options: SendOptions,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<TransferReceipt> {
+        let prepared = PreparedPayload::from_file(path, kind, None, DEFAULT_CHUNK_SIZE)?;
+        self.send_prepared_with_progress(peer, prepared, options, progress)
     }
 
     pub fn send_text(

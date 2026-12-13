@@ -173,17 +173,48 @@ impl NodeHandle {
         Ok(serde_json::to_string(&receipt).unwrap_or_default())
     }
 
+    /// إرسال مجلد أو ملف واحد، وبيبلّغ تقدّم بالبايت عن طريق `listener`.
+    /// (ملف واحد بيمشي من نفس المدخل عشان الواجهة تفضل واجهة واحدة.)
     pub fn send_folder_progress(
         &self,
         peer: String,
         path: String,
         listener: Box<dyn ProgressListener>,
     ) -> Result<String, FfiError> {
+        let source = PathBuf::from(path);
+        if source.is_file() {
+            let name = source
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let receipt = self
+                .node
+                .send_file_with_progress(
+                    &peer,
+                    source.as_path(),
+                    PayloadKind::File,
+                    SendOptions::default(),
+                    &mut |sent, total| {
+                        listener.on_progress(
+                            serde_json::json!({
+                                "relativePath": name.clone(),
+                                "fileIndex": 1,
+                                "totalFiles": 1,
+                                "sentBytes": sent,
+                                "totalBytes": total,
+                            })
+                            .to_string(),
+                        );
+                    },
+                )
+                .map_err(FfiError::from_box)?;
+            return Ok(serde_json::to_string(&receipt).unwrap_or_default());
+        }
         let receipt = self
             .node
             .send_folder_with_progress(
                 &peer,
-                PathBuf::from(path).as_path(),
+                source.as_path(),
                 SendOptions::default(),
                 &mut |progress| {
                     let json = serde_json::json!({
