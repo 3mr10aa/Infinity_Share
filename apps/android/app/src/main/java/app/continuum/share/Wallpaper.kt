@@ -136,6 +136,8 @@ private fun p90Luma(bmp: Bitmap): Float {
    بدله فينييت أسود هادي: 0.06 في النص لحد 0.18 عند الحواف.
    لو الورق الفاتح طلع صعب في القراءة، الرقمين دول هما اللي بيتحركوا — مش التعتيم. */
 private const val SCRIM_TARGET = 0f
+/* تينت أسود خفيف جدًا وموحّد فوق البلور، قبل الفينييت */
+private const val TINT_ALPHA = 0.12f
 private const val VIGNETTE_CENTER = 0.06f
 private const val VIGNETTE_EDGE = 0.18f
 
@@ -178,6 +180,8 @@ fun WallpaperBackdrop(g: Glass, wp: Wallpaper?, modifier: Modifier = Modifier) {
         } else {
             Box(Modifier.fillMaxSize().background(Brush.linearGradient(colors = g.bg)))
         }
+        // تينت أسود موحّد خفيف جدًا: يهدّي الورق من غير ما يبقى تعتيم
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = TINT_ALPHA)))
         // فينييت: أغمق عند الحواف وأفتح في النص، بشفافية إجمالية منخفضة.
         // مش تعتيم مسطّح — ده اللي بيدّي الإحساس بالفخامة من غير ما يغطّي الورق.
         Box(
