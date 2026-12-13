@@ -377,6 +377,59 @@ fun SlotGlyph(kind: String, tint: Color, size: Dp = 20.dp) {
     }
 }
 
+/* أيقونة المسح: أربع زوايا + خط في النص، بنفس وزن باقي أيقونات التطبيق. */
+@Composable
+fun ScanGlyph(color: Color, dim: Dp = 20.dp) {
+    Canvas(Modifier.size(dim)) {
+        val w = size.width
+        val h = size.height
+        val sw = 1.8.dp.toPx()
+        val arm = w * 0.36f
+        val r = w * 0.10f
+        val cap = androidx.compose.ui.graphics.StrokeCap.Round
+        drawLine(color, Offset(r, r), Offset(r + arm, r), sw, cap)
+        drawLine(color, Offset(r, r), Offset(r, r + arm), sw, cap)
+        drawLine(color, Offset(w - r, r), Offset(w - r - arm, r), sw, cap)
+        drawLine(color, Offset(w - r, r), Offset(w - r, r + arm), sw, cap)
+        drawLine(color, Offset(r, h - r), Offset(r + arm, h - r), sw, cap)
+        drawLine(color, Offset(r, h - r), Offset(r, h - r - arm), sw, cap)
+        drawLine(color, Offset(w - r, h - r), Offset(w - r - arm, h - r), sw, cap)
+        drawLine(color, Offset(w - r, h - r), Offset(w - r, h - r - arm), sw, cap)
+        drawLine(color, Offset(w * 0.24f, h * 0.5f), Offset(w * 0.76f, h * 0.5f), sw, cap)
+    }
+}
+
+/* زر المسح: بيقعد في طرف خانة الكتابة (trailingIcon) فبيبقى متماثل مع الخانة
+   في المكانين اللي بنستخدمه فيهم، ومش زرار عايم ولا تبويب جديد. */
+@Composable
+fun ScanButton(g: Glass, onClick: () -> Unit) {
+    val (src, press) = pressScale()
+    Box(
+        Modifier.then(press).clip(CircleShape)
+            .clickable(interactionSource = src, indication = null) { onClick() }
+            .padding(6.dp),
+        contentAlignment = Alignment.Center
+    ) { ScanGlyph(g.ink.copy(alpha = 0.85f)) }
+}
+
+/* سطر رسالة تحت خانة الكتابة: نص + زرار «افتح الإعدادات» لما الصلاحية مرفوضة. */
+@Composable
+fun ScanNote(
+    g: Glass, text: String, bad: Boolean,
+    settingsLabel: String = "", onSettings: (() -> Unit)? = null
+) {
+    if (text.isEmpty()) return
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text, color = if (bad) g.rose else g.mute, fontSize = 12.sp,
+            modifier = Modifier.weight(1f)
+        )
+        if (onSettings != null && settingsLabel.isNotEmpty()) {
+            TextButton(onClick = onSettings) { Text(settingsLabel, fontSize = 12.sp) }
+        }
+    }
+}
+
 @Composable
 fun GlassCard(g: Glass, modifier: Modifier = Modifier, tint: Color? = null, strong: Boolean = false, enter: Boolean = true, onDragEnd: ((Float) -> Unit)? = null, onMeasured: ((androidx.compose.ui.unit.IntSize) -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(28.dp)
@@ -1515,6 +1568,40 @@ fun DevicesTab(
     var myCode by remember { mutableStateOf<String?>(null) }
     var ip by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
+    var noteBad by remember { mutableStateOf(false) }
+    var pairNote by remember { mutableStateOf("") }
+    var pairNoteBad by remember { mutableStateOf(false) }
+    var permNote by remember { mutableStateOf("") }
+    // -1 مفيش ماسح مفتوح · 0 كود الاقتران · 1 عنوان IP
+    var scanMode by remember { mutableStateOf(-1) }
+    var pendingMode by remember { mutableStateOf(-1) }
+    val ctx = LocalContext.current
+    val camPerm = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) { permNote = ""; scanMode = pendingMode } else permNote = t("scanPermDenied")
+        pendingMode = -1
+    }
+    // بنطلب الكاميرا وقت فتح الماسح بس — ومفيش كراش ولا شاشة سودة لو اترفضت
+    fun askScan(mode: Int) {
+        val ok = androidx.core.content.ContextCompat.checkSelfPermission(
+            ctx, Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (ok) { permNote = ""; scanMode = mode } else {
+            pendingMode = mode
+            camPerm.launch(Manifest.permission.CAMERA)
+        }
+    }
+    fun openAppSettings() {
+        runCatching {
+            ctx.startActivity(
+                android.content.Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.fromParts("package", ctx.packageName, null)
+                )
+            )
+        }
+    }
 
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
@@ -1575,7 +1662,9 @@ fun DevicesTab(
                     OutlinedTextField(
                         value = ip, onValueChange = { ip = it },
                         placeholder = { Text("192.168.1.20") },
-                        modifier = Modifier.weight(1f), singleLine = true
+                        modifier = Modifier.weight(1f), singleLine = true,
+                        // كاميرا التطبيق: بتقرا كود فيه ip أو ip:port (أو ip:port:code)
+                        trailingIcon = { ScanButton(g) { askScan(1) } }
                     )
                     Button(onClick = {
                         scope.launch {
@@ -1586,7 +1675,12 @@ fun DevicesTab(
                         }
                     }) { Text(t("add")) }
                 }
-                if (note.isNotEmpty()) Text(note, color = g.rose, fontSize = 13.sp)
+                if (note.isNotEmpty()) Text(
+                    note, color = if (noteBad) g.rose else g.mute, fontSize = 13.sp
+                )
+                if (permNote.isNotEmpty()) {
+                    ScanNote(g, permNote, true, t("openSettings"), ::openAppSettings)
+                }
             }
         }
         item { Spacer(Modifier.height(4.dp)) }
@@ -1602,8 +1696,21 @@ fun DevicesTab(
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
                         value = pairCodeInput, onValueChange = { pairCodeInput = it },
-                        label = { Text(t("pairCode")) }, singleLine = true
+                        label = { Text(t("pairCode")) }, singleLine = true,
+                        // نفس زر المسح: أول ٦ أرقام في الكود بتملّي الخانة
+                        trailingIcon = { ScanButton(g) { askScan(0) } }
                     )
+                    if (pairNote.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            pairNote, color = if (pairNoteBad) g.rose else g.mute,
+                            fontSize = 12.sp
+                        )
+                    }
+                    if (permNote.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        ScanNote(g, permNote, true, t("openSettings"), ::openAppSettings)
+                    }
                 }
             },
             confirmButton = {
@@ -1622,6 +1729,36 @@ fun DevicesTab(
             },
             dismissButton = {
                 TextButton(onClick = { pairTarget = null }) { Text(t("clear")) }
+            }
+        )
+    }
+
+    // نافذة المسح بتصميم التطبيق: زجاج + كاميرا CameraX جوّاها
+    if (scanMode >= 0) {
+        val forPair = scanMode == 0
+        QrScannerDialog(
+            g = g,
+            title = if (forPair) t("scanPairTitle") else t("scanIpTitle"),
+            hint = t("scanHint"),
+            flashLabel = t("scanFlash"),
+            closeLabel = t("scanClose"),
+            onClose = { scanMode = -1 },
+            onResult = { raw ->
+                if (forPair) {
+                    val c = QrScan.pairCodeFrom(raw)
+                    if (c != null) {
+                        pairCodeInput = c; pairNote = ""; pairNoteBad = false; true
+                    } else {
+                        pairNote = t("scanBadCode"); pairNoteBad = true; false
+                    }
+                } else {
+                    val ep = QrScan.endpointFrom(raw)
+                    if (ep != null) {
+                        ip = ep; note = ""; noteBad = false; true
+                    } else {
+                        note = t("scanBadIp"); noteBad = true; false
+                    }
+                }
             }
         )
     }

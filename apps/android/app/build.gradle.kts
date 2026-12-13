@@ -22,8 +22,8 @@ android {
         applicationId = "app.continuum.share"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.3.6"
+        versionCode = 10
+        versionName = "0.3.7"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     signingConfigs {
@@ -87,6 +87,13 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("net.java.dev.jna:jna:5.15.0@aar")
+    // كاميرا داخل التطبيق: CameraX 1.5.3 هي آخر نسخة بتقبل compileSdk 35
+    // (1.6.x و1.7.x محتاجة compileSdk 36 حسب aar-metadata بتاعهم).
+    implementation("androidx.camera:camera-camera2:1.5.3")
+    implementation("androidx.camera:camera-lifecycle:1.5.3")
+    implementation("androidx.camera:camera-view:1.5.3")
+    // فك الـQR من فريمات الكاميرا — مكتبة Java صافية، مفيش Activity ولا واجهة جاهزة.
+    implementation("com.google.zxing:core:3.5.4")
     // UniFFI-generated Kotlin bindings are generated into src/main/java/uniffi
     // by scripts/build-android.sh (cargo-ndk + uniffi-bindgen).
 }

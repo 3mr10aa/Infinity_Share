@@ -54,7 +54,8 @@ object Strings {
             "clipEmpty" to "الحافظة فارغة أو لا تحتوي نصاً/صورة", "copied" to "تم النسخ",
             "locChanged" to "تم تغيير مكان التنزيل", "locFailed" to "لا يمكن الكتابة في هذا المكان، جرّب مجلداً آخر",
             "nameSaved" to "تم حفظ الاسم", "ready" to "جاهز", "thisDevice" to "هذا الجهاز",
-            "sendSelected" to "إرسال المحدد", "selected" to "محدد", "receivingOn" to "الاستقبال يعمل في الخلفية"
+            "sendSelected" to "إرسال المحدد", "selected" to "محدد", "receivingOn" to "الاستقبال يعمل في الخلفية",
+            "scanPairTitle" to "امسح كود الاقتران", "scanIpTitle" to "امسح كود العنوان", "scanHint" to "وجّه الكاميرا ناحية الكود، بيقرا لوحده.", "scanFlash" to "الفلاش", "scanClose" to "إغلاق", "scanPermDenied" to "المسح محتاج صلاحية الكاميرا. افتحها من إعدادات التطبيق.", "openSettings" to "افتح الإعدادات", "scanBadCode" to "الكود مفيهوش ٦ أرقام.", "scanBadIp" to "الكود مفيهوش عنوان IP."
         ),
         "en" to mapOf(
             "send" to "Send", "receive" to "Receive", "devices" to "Devices", "settings" to "Settings",
@@ -102,7 +103,8 @@ object Strings {
             "clipEmpty" to "Clipboard is empty or has no text/image", "copied" to "Copied",
             "locChanged" to "Download location changed", "locFailed" to "Cannot write there, try another folder",
             "nameSaved" to "Name saved", "ready" to "Ready", "thisDevice" to "This device",
-            "sendSelected" to "Send selected", "selected" to "selected", "receivingOn" to "Receiving in background"
+            "sendSelected" to "Send selected", "selected" to "selected", "receivingOn" to "Receiving in background",
+            "scanPairTitle" to "Scan the pairing code", "scanIpTitle" to "Scan the address code", "scanHint" to "Point the camera at the code, it reads on its own.", "scanFlash" to "Flash", "scanClose" to "Close", "scanPermDenied" to "Scanning needs camera access. Turn it on in app settings.", "openSettings" to "Open settings", "scanBadCode" to "That code has no 6 digits.", "scanBadIp" to "That code has no IP address."
         ),
         "fr" to mapOf(
             "send" to "Envoyer", "receive" to "Recevoir", "devices" to "Appareils", "settings" to "Réglages",
@@ -132,7 +134,8 @@ object Strings {
             "clipEmpty" to "Presse-papiers vide", "copied" to "Copié",
             "locChanged" to "Dossier modifié", "locFailed" to "Écriture impossible ici",
             "nameSaved" to "Nom enregistré", "ready" to "Prêt", "thisDevice" to "Cet appareil",
-            "sendSelected" to "Envoyer la sélection", "selected" to "sélectionnés", "receivingOn" to "Réception en arrière-plan"
+            "sendSelected" to "Envoyer la sélection", "selected" to "sélectionnés", "receivingOn" to "Réception en arrière-plan",
+            "scanPairTitle" to "Scanner le code d'appairage", "scanIpTitle" to "Scanner le code d'adresse", "scanHint" to "Pointez la caméra vers le code, la lecture est automatique.", "scanFlash" to "Flash", "scanClose" to "Fermer", "scanPermDenied" to "Le scan nécessite l'accès à la caméra. Activez-le dans les réglages.", "openSettings" to "Ouvrir les réglages", "scanBadCode" to "Ce code ne contient pas 6 chiffres.", "scanBadIp" to "Ce code ne contient pas d'adresse IP."
         ),
         "es" to mapOf(
             "send" to "Enviar", "receive" to "Recibir", "devices" to "Dispositivos", "settings" to "Ajustes",
@@ -162,7 +165,8 @@ object Strings {
             "clipEmpty" to "Portapapeles vacío", "copied" to "Copiado",
             "locChanged" to "Carpeta cambiada", "locFailed" to "No se puede escribir ahí",
             "nameSaved" to "Nombre guardado", "ready" to "Listo", "thisDevice" to "Este dispositivo",
-            "sendSelected" to "Enviar selección", "selected" to "seleccionados", "receivingOn" to "Recibiendo en segundo plano"
+            "sendSelected" to "Enviar selección", "selected" to "seleccionados", "receivingOn" to "Recibiendo en segundo plano",
+            "scanPairTitle" to "Escanea el código de emparejamiento", "scanIpTitle" to "Escanea el código de dirección", "scanHint" to "Apunta la cámara al código, se lee solo.", "scanFlash" to "Flash", "scanClose" to "Cerrar", "scanPermDenied" to "Escanear necesita acceso a la cámara. Actívalo en los ajustes.", "openSettings" to "Abrir ajustes", "scanBadCode" to "Ese código no tiene 6 dígitos.", "scanBadIp" to "Ese código no tiene una dirección IP."
         ),
         "tr" to mapOf(
             "send" to "Gönder", "receive" to "Al", "devices" to "Cihazlar", "settings" to "Ayarlar",
@@ -192,7 +196,8 @@ object Strings {
             "clipEmpty" to "Pano boş", "copied" to "Kopyalandı",
             "locChanged" to "Klasör değişti", "locFailed" to "Oraya yazılamıyor",
             "nameSaved" to "Ad kaydedildi", "ready" to "Hazır", "thisDevice" to "Bu cihaz",
-            "sendSelected" to "Seçilenleri gönder", "selected" to "seçili", "receivingOn" to "Arka planda alınıyor"
+            "sendSelected" to "Seçilenleri gönder", "selected" to "seçili", "receivingOn" to "Arka planda alınıyor",
+            "scanPairTitle" to "Eşleştirme kodunu tara", "scanIpTitle" to "Adres kodunu tara", "scanHint" to "Kamerayı koda tut, kendi okur.", "scanFlash" to "Flaş", "scanClose" to "Kapat", "scanPermDenied" to "Tarama için kamera izni gerekiyor. Uygulama ayarlarından aç.", "openSettings" to "Ayarları aç", "scanBadCode" to "Bu kodda 6 rakam yok.", "scanBadIp" to "Bu kodda IP adresi yok."
         ),
         "zh" to mapOf(
             "send" to "发送", "receive" to "接收", "devices" to "设备", "settings" to "设置",
@@ -222,7 +227,8 @@ object Strings {
             "clipEmpty" to "剪贴板为空", "copied" to "已复制",
             "locChanged" to "下载位置已更改", "locFailed" to "无法写入该位置",
             "nameSaved" to "名称已保存", "ready" to "就绪", "thisDevice" to "本设备",
-            "sendSelected" to "发送所选", "selected" to "已选", "receivingOn" to "后台接收中"
+            "sendSelected" to "发送所选", "selected" to "已选", "receivingOn" to "后台接收中",
+            "scanPairTitle" to "扫描配对码", "scanIpTitle" to "扫描地址码", "scanHint" to "把摄像头对准二维码，自动识别。", "scanFlash" to "闪光灯", "scanClose" to "关闭", "scanPermDenied" to "扫描需要相机权限，请在应用设置中开启。", "openSettings" to "打开设置", "scanBadCode" to "该二维码不含 6 位数字。", "scanBadIp" to "该二维码不含 IP 地址。"
         )
     )
     fun t(lang: String, key: String): String =
