@@ -20,7 +20,9 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import dev.bluehouse.bada.discovery.AdvertiseHandle
 import dev.bluehouse.bada.discovery.Discovery
+import dev.bluehouse.bada.protocol.connection.InboundConnection
 import dev.bluehouse.bada.protocol.connection.InboundConnectionState
+import dev.bluehouse.bada.protocol.connection.TransferMetadata
 import dev.bluehouse.bada.protocol.endpoint.DeviceType
 import dev.bluehouse.bada.protocol.endpoint.EndpointInfo
 import dev.bluehouse.bada.protocol.server.TcpReceiverServer
@@ -32,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.security.SecureRandom
+import java.util.UUID
 
 /**
  * مستقبل Quick Share للتجربة (P0).
@@ -40,9 +43,9 @@ import java.security.SecureRandom
  * mDNS ([Discovery.advertise]) باسم Infinity نفسه، وبيستقبل الملفات في inbox
  * بتاع Infinity عبر [InboxDestinationFactory].
  *
- * **تحذير P0**: الموافقة تلقائية (مفيش شاشة). أي جهاز قريب على نفس الواي فاي
- * يقدر يبعت ملفات. عشان كده الخدمة مش بتشتغل غير لما مفتاح «استقبال Quick Share
- * (تجريبي)» في الإعدادات يبقى مفتوح (مقفول افتراضيًا).
+ * كل استقبال محتاج موافقة صريحة: إشعار عالي الأهمية فيه اسم المرسل والملف والحجم
+ * وزرارَي «قبول» و«رفض»، ومهلة [CONSENT_TIMEOUT_MS] وبعدها رفض. الخدمة نفسها
+ * مش بتشتغل غير لما مفتاح «استقبال Quick Share (تجريبي)» يبقى مفتوح (مقفول افتراضيًا).
  */
 public class QuickShareInboxService : Service() {
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -73,6 +76,10 @@ public class QuickShareInboxService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
+        // قفل المفتاح أثناء انتظار موافقة = رفض، مش قبول ولا تعليق.
+        val rejected = QuickShareConsentRegistry.rejectAll()
+        if (rejected > 0) Log.i(TAG, "رفض $rejected طلب استقبال معلّق بسبب إيقاف الخدمة")
+        runCatching { QuickShareConsentNotifier.cancel(this) }
         runCatching { advertiseHandle?.close() }
         advertiseHandle = null
         runCatching { server?.stopBlocking() }
@@ -144,11 +151,35 @@ public class QuickShareInboxService : Service() {
                 scope.launch {
                     connection.state.collect { state ->
                         if (state is InboundConnectionState.WaitingForUserConsent) {
-                            Log.w(TAG, "P0: قبول تلقائي لعملية واردة (مفيش شاشة موافقة بعد)")
-                            connection.submitUserConsent(true)
+                            requestConsent(connection, state.metadata)
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * موافقة صريحة لكل استقبال: إشعار فيه المرسل والملف والحجم وزرارين.
+     * لو المستخدم ما ردّش خلال [CONSENT_TIMEOUT_MS] بنرفض. لو المفتاح مقفول
+     * وقت الطلب بنرفض فورًا.
+     */
+    private fun requestConsent(connection: InboundConnection, metadata: TransferMetadata) {
+        if (!QuickSharePrefs.enabled(this)) {
+            Log.i(TAG, "مفتاح الاستقبال مقفول — رفض الطلب فورًا")
+            connection.submitUserConsent(false)
+            return
+        }
+        val requestId = UUID.randomUUID().toString()
+        QuickShareConsentRegistry.register(requestId, connection)
+        QuickShareConsentNotifier.post(this, requestId, metadata)
+        Log.i(TAG, "طلب استقبال معلّق على موافقة المستخدم ($requestId)")
+        scope.launch {
+            delay(CONSENT_TIMEOUT_MS)
+            if (QuickShareConsentRegistry.take(requestId) != null) {
+                Log.i(TAG, "مهلة الموافقة خلصت (${CONSENT_TIMEOUT_MS / 1000} ثانية) — رفض")
+                connection.submitUserConsent(false)
+                QuickShareConsentNotifier.cancel(this@QuickShareInboxService)
             }
         }
     }
@@ -197,6 +228,9 @@ public class QuickShareInboxService : Service() {
         private val NOTIFICATION_TEXT =
             "مستقبل Quick Share شغال — بيقفل لوحده بعد " + QuickSharePrefs.RECEIVE_WINDOW_MINUTES + " دقيقة"
         private const val NOTIFICATION_ID = 7710
+
+        /** مهلة الموافقة على الاستقبال. بعدها رفض، مش قبول. */
+        internal const val CONSENT_TIMEOUT_MS: Long = 60_000L
 
         public fun stop(context: Context) {
             runCatching { context.stopService(Intent(context, QuickShareInboxService::class.java)) }
