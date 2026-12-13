@@ -58,17 +58,24 @@ import uniffi.continuum_share_ffi.NodeHandle
 
 @Composable
 fun Chip(g: Glass, text: String, onClick: (() -> Unit)? = null) {
-    Box(
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
+    Row(
         Modifier.clip(RoundedCornerShape(9.dp))
             .background(Color.White.copy(alpha = if (g.dark) 0.07f else 0.75f))
             .border(1.dp, Color.White.copy(alpha = if (g.dark) 0.12f else 0.9f), RoundedCornerShape(9.dp))
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
-            .padding(horizontal = 9.dp, vertical = 4.dp)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text, color = g.ink.copy(alpha = 0.88f), fontSize = 13.sp, maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        // سهم صغير بس على الشيبس اللي بتتضغط فعلًا: اللي مش بيتضغط يبقى قيمة ساكنة
+        if (onClick != null) {
+            Spacer(Modifier.width(4.dp))
+            Text(if (rtl) "‹" else "›", color = g.ink.copy(alpha = 0.5f), fontSize = 13.sp)
+        }
     }
 }
 
@@ -188,6 +195,8 @@ fun SettingsTab(
     var repoDraft by remember { mutableStateOf(repo) }
     var repoDialog by remember { mutableStateOf(false) }
     var updPct by remember { mutableStateOf<Int?>(null) }
+    var aliasDraft by remember { mutableStateOf(alias) }
+    var aliasDialog by remember { mutableStateOf(false) }
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
 
@@ -433,7 +442,41 @@ fun SettingsTab(
             SettingSection(g, t("network")) {
                 SettingRow(g, t("connectionType"), control = { Chip(g, "Wi-Fi") })
                 SettingDivider(g)
-                SettingRow(g, t("userName"), control = { Chip(g, alias) })
+                Box {
+                    SettingRow(
+                        g, t("userName"),
+                        onClick = { aliasDraft = alias; aliasDialog = true },
+                        control = { Chip(g, alias) }
+                    )
+                    if (aliasDialog) {
+                        AlertDialog(
+                            onDismissRequest = { aliasDialog = false },
+                            title = { Text(t("deviceName")) },
+                            text = {
+                                androidx.compose.material3.OutlinedTextField(
+                                    value = aliasDraft,
+                                    onValueChange = { aliasDraft = it.take(32) },
+                                    singleLine = true,
+                                    label = { Text(t("deviceName")) }
+                                )
+                            },
+                            confirmButton = {
+                                ActionButton(g, t("save"), aliasDraft.isNotBlank()) {
+                                    val v = aliasDraft.trim()
+                                    Prefs.setAlias(ctx, v)
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) { runCatching { node.setAlias(v) } }
+                                    }
+                                    setAliasUi(v)
+                                    aliasDialog = false
+                                }
+                            },
+                            dismissButton = {
+                                ActionButton(g, t("cancel")) { aliasDialog = false }
+                            }
+                        )
+                    }
+                }
                 SettingDivider(g)
                 SettingRow(g, t("deviceType"), control = { Chip(g, t("phone")) })
                 SettingDivider(g)
