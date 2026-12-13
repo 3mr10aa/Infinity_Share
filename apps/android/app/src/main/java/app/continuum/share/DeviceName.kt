@@ -22,6 +22,15 @@ object DeviceName {
 
     private val rnd = Random.Default
 
+    /**
+     * نمط اسم الجهاز — مصدر واحد للحقيقة. في Wi-Fi Direct بقى **ترتيب عرض بس**
+     * (بيتعرض كـ«مرشّح»)، مش شرط اتصال ولا حجب: الهوية بتتأكد بعد الاتصال.
+     */
+    private val PATTERN = Regex("^$PREFIX [$DIGITS][$LETTERS][$DIGITS]$")
+
+    /** هل الاسم ده اسم جهاز من تطبيقنا؟ (`Infinity 4K7`) */
+    fun isValid(name: String): Boolean = PATTERN.matches(name.trim())
+
     /** رقم + حرف + رقم: `4K7`. */
     fun suffix(): String = buildString {
         append(DIGITS[rnd.nextInt(DIGITS.length)])

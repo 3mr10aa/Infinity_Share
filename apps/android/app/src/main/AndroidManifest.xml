@@ -20,6 +20,13 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <!-- Wi-Fi Direct (تجريبي، مقفول افتراضيًا): بندوّر على أجهزة قريبة، والمستخدم هو اللي
+         بيختار جهاز يتصل بيه. التحقق إنه من تطبيقنا بيحصل بعد الاتصال ببروتوكولنا —
+         مفيش أي API مخفي ولا فلتر أسماء على مستوى الاكتشاف. -->
+    <uses-permission
+        android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-feature android:name="android.hardware.wifi.direct" android:required="false" />
     <uses-permission
         android:name="android.permission.ACCESS_FINE_LOCATION"
         android:maxSdkVersion="32" />

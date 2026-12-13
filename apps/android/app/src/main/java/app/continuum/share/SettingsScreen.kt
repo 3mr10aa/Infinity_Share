@@ -125,6 +125,50 @@ fun SettingRow(
 }
 
 @Composable
+/**
+ * قايمة أجهزة Wi-Fi Direct: كل الأجهزة المتاحة بأسمائها الحقيقية، واللي اسمه مطابق
+ * لاسم تطبيقنا بيتعرض الأول بشيبس «مرشّح» — عرض بس، مفيش حجب ومفيش اتصال تلقائي.
+ */
+@Composable
+fun WifiDirectPeers(
+    g: Glass, lang: String, peers: List<P2pPeer>, busy: String?, onPick: (String) -> Unit
+) {
+    fun t(k: String) = Strings.t(lang, k)
+    if (peers.isEmpty()) {
+        Text(
+            t("wdNone"), color = g.mute, fontSize = 11.5.sp,
+            modifier = Modifier.padding(vertical = 8.dp)
+        )
+        return
+    }
+    Column(Modifier.fillMaxWidth()) {
+        peers.forEach { p ->
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(enabled = busy == null) { onPick(p.address) }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        p.name.ifBlank { p.address }, color = g.ink, fontSize = 14.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        p.address, color = g.mute, fontSize = 11.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                if (busy == p.address) Text(t("wdConnecting"), color = g.mute, fontSize = 11.5.sp)
+                else if (p.candidate) Chip(g, t("wdCandidate"))
+            }
+        }
+    }
+}
+
+@Composable
 fun SettingDivider(g: Glass) {
     Box(
         Modifier.fillMaxWidth().height(1.dp)
@@ -188,6 +232,8 @@ fun SettingsTab(
     var receiveBg by remember { mutableStateOf(Prefs.receiveBg(ctx)) }
     // Quick Share على BLE — مقفول افتراضيًا؛ المسح بيشتغل برضه لو الصلاحية موجودة
     var bleQs by remember { mutableStateOf(QuickShareBle.enabled(ctx)) }
+    // Wi-Fi Direct — مقفول افتراضيًا، ومفيش أي اتصال تلقائي
+    var wifiDirect by remember { mutableStateOf(WifiDirectLink.enabled(ctx)) }
 
     // ---- التحديثات ----
     var cur by remember { mutableStateOf("") }
@@ -457,6 +503,37 @@ fun SettingsTab(
                         )
                     }
                 )
+                SettingDivider(g)
+                SettingRow(
+                    g, t("wdToggle"),
+                    subtitle = t("wdToggleDesc") +
+                        (if (WifiDirectLink.note.isNotEmpty()) " · " + t(WifiDirectLink.note) else ""),
+                    control = {
+                        Switch(
+                            checked = wifiDirect,
+                            onCheckedChange = { v ->
+                                wifiDirect = v
+                                WifiDirectLink.setEnabled(ctx, v)
+                                if (v) (ctx as? android.app.Activity)?.let { act ->
+                                    androidx.core.app.ActivityCompat.requestPermissions(
+                                        act, WifiDirectLink.neededPermissions(), 10
+                                    )
+                                }
+                            }
+                        )
+                    }
+                )
+                if (wifiDirect) {
+                    // سطر المساعدة: اسم جهاز الـP2P بيجي من اسم الجهاز في إعدادات أندرويد
+                    Text(
+                        t("wdNameHint"), color = g.mute, fontSize = 11.5.sp,
+                        modifier = Modifier.padding(bottom = 6.dp)
+                    )
+                    SettingDivider(g)
+                    WifiDirectPeers(g, lang, WifiDirectLink.peers, WifiDirectLink.busyAddress) { addr ->
+                        WifiDirectLink.connect(addr)
+                    }
+                }
             }
         }
 
