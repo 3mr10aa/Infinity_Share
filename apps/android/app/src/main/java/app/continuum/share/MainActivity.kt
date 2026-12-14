@@ -972,7 +972,8 @@ fun Main(
                     lightField(navPhase, navPos.x * 0.92f, navPos.y * 0.92f, g.dark)
                 }
             }
-            val navItems = listOf("send" to "\u21E7", "receive" to "\u21E9", "devices" to "\u25C9", "settings" to "\u2699")
+            // "" = التاب ده بياخد أيقونة Material حقيقية بدل الرمز النصي
+            val navItems = listOf("send" to "\u21E7", "receive" to "\u21E9", "devices" to "", "settings" to "\u2699")
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val itemW = maxWidth / navItems.size
                 val target = itemW * tab
@@ -1000,7 +1001,7 @@ fun Main(
                             val base = lensDragPx ?: restPx
                             androidx.compose.ui.unit.IntOffset(base.roundToInt(), 0)
                         }
-                        .width(lensW).height(58.dp)
+                        .width(lensW).height(46.dp)
                         .clip(RoundedCornerShape(percent = 50))
                         .background(
                             Brush.verticalGradient(
@@ -1038,7 +1039,7 @@ fun Main(
                     )
                 }
                 Row(
-                    Modifier.fillMaxWidth().height(58.dp)
+                    Modifier.fillMaxWidth().height(46.dp)
                         .pointerInput(itemPx, navItems.size) {
                             detectDragGestures(
                                 onDragStart = {
@@ -1060,41 +1061,38 @@ fun Main(
                         },
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
                     navItems.forEachIndexed { i, (key, icon) ->
                         val on = tab == i
                         val (nSrc, nPress) = pressScale()
                         val label = t(key)
-                        // المقاس من أطول كلمة: بنقيس النص الحقيقي ونصغّره بالظبط لو مش داخل.
-                        // مفيش قص ولا «...» — الاسم بيبان كامل على أي مقاس شاشة أو حجم خط.
-                        val baseStyle = androidx.compose.ui.text.TextStyle(
-                            fontFamily = appFont(lang), fontSize = 11.5.sp,
-                            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal
-                        )
-                        val measured = measurer.measure(
-                            text = label, style = baseStyle, maxLines = 1, softWrap = false
-                        )
-                        val avail = with(density) { (itemW - 10.dp).toPx() }.coerceAtLeast(1f)
-                        val fit = if (measured.size.width > avail) avail / measured.size.width else 1f
-                        val size = (11.5f * fit).coerceIn(8.2f, 11.5f)
+                        // اسم التاب مش مكتوب تحت الأيقونة: الشريط بقى أيقونات بس.
+                        // الاسم لسه موجود لقارئ الشاشة عن طريق onClickLabel.
                         Column(
                             Modifier.weight(1f).then(nPress).fillMaxHeight()
-                                .padding(horizontal = 2.dp, vertical = 5.dp)
+                                .padding(horizontal = 2.dp, vertical = 4.dp)
                                 // التاب النشط: حبر أفتح + وزن خط أعلى بس. المستطيل الصغير
                                 // اللي كان جوه الكبسولة اتشال — الكبسولة نفسها زي ما هي
-                                .clickable(interactionSource = nSrc, indication = null) { tab = i },
+                                .clickable(
+                                    interactionSource = nSrc,
+                                    indication = null,
+                                    onClickLabel = label
+                                ) { tab = i },
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            Text(icon, color = if (on) g.ink else g.mute, fontSize = 17.sp)
-                            Text(
-                                label, color = if (on) g.ink else g.mute,
-                                fontSize = size.sp,
-                                fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            if (icon.isEmpty()) {
+                                // أيقونة ڤيكتور للجهازين (شاشة + موبايل): الرمز النصي ◉
+                                // كان بيبان غريب جانب التلاتة التانية، وأيقونة «قايمة»
+                                // بتتقري قايمة مش أجهزة. الـdrawable بتتلوّن من هنا.
+                                androidx.compose.material3.Icon(
+                                    painter = painterResource(R.drawable.ic_devices),
+                                    contentDescription = label,
+                                    tint = if (on) g.ink else g.mute,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            } else {
+                                Text(icon, color = if (on) g.ink else g.mute, fontSize = 19.sp)
+                            }
                         }
                     }
                 }
