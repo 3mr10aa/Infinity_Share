@@ -94,6 +94,18 @@ impl Store {
         Ok(true)
     }
 
+    /// شيل جهاز من المخزن نهائيًا.
+    /// بيتنادى لما نكتشف إن جهاز مخزّن هو **نفسنا** (زوجة قديمة أو إصدار قديم حفظنا
+    /// غلط) — الجهاز ما ينفعش يظهر في قايمة الأجهزة بتاعته.
+    pub fn forget_known(&self, device_id: &str) -> Result<bool> {
+        let mut inner = self.inner.lock().unwrap();
+        if inner.known_devices.remove(device_id).is_none() {
+            return Ok(false);
+        }
+        self.persist_locked(&inner)?;
+        Ok(true)
+    }
+
     pub fn mark_remote_heartbeat(&self, device_id: &str) -> Result<bool> {
         let mut inner = self.inner.lock().unwrap();
         let Some(device) = inner.known_devices.get_mut(device_id) else {

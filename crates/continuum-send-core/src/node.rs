@@ -453,14 +453,43 @@ impl Node {
     }
 
     pub fn devices(&self) -> Vec<DeviceListEntry> {
+        let own_id = self.identity.device_id().to_string();
+        let own_fingerprint = self.identity.tls_fingerprint().to_ascii_lowercase();
+        // استثناء صريح لنفسنا بالمعرّف والبصمة — مش بالـIP.
+        // المخزن (`known-devices.json`) بيفضل للأبد ومفيش حاجة بتنضّفه، فلو اتخزّن
+        // فينا سطر مرة (زوجة قديمة أو إصدار قديم) كنا بنظهر في قايمة الأجهزة بتاعتنا
+        // حتى والفحص بيرجع صفر. هنا بنستثنيه وبنشيله من المخزن نهائيًا.
+        let known: Vec<KnownDevice> = self
+            .store
+            .known_devices()
+            .into_iter()
+            .filter(|known| {
+                let is_self = known.info.device_id == own_id
+                    || known
+                        .info
+                        .tls_fingerprint
+                        .eq_ignore_ascii_case(&own_fingerprint);
+                if is_self {
+                    let _ = self.store.forget_known(&known.info.device_id);
+                }
+                !is_self
+            })
+            .collect();
         let observed: Vec<ObservedDevice> = self
             .observations
             .lock()
             .unwrap()
             .values()
             .cloned()
+            .filter(|observed| {
+                observed.info.device_id != own_id
+                    && !observed
+                        .info
+                        .tls_fingerprint
+                        .eq_ignore_ascii_case(&own_fingerprint)
+            })
             .collect();
-        merge_device_list(self.store.known_devices(), observed, 90, 180)
+        merge_device_list(known, observed, 90, 180)
     }
 
     pub fn known_devices(&self) -> Vec<KnownDevice> {
@@ -1409,8 +1438,11 @@ impl Node {
         // One-time code: consumed only after a fully verified pairing.
         *self.pair_code.lock().unwrap() = None;
         let endpoint = SocketAddr::new(accepted.peer_addr.ip(), client.tcp_port);
-        self.store
-            .upsert_known(KnownDevice::new(client.clone(), Some(endpoint)))?;
+        // زوجة مع نفسنا مالهاش معنى، وممنوع تتخزن في المخزن وقايمة الأجهزة
+        if client.device_id != self.identity.device_id() {
+            self.store
+                .upsert_known(KnownDevice::new(client.clone(), Some(endpoint)))?;
+        }
         let accepted_signature = self.identity.sign(&transcript)?;
         write_control(
             &mut accepted.stream,
@@ -1820,7 +1852,10 @@ impl Node {
             at_unix: now_unix(),
         });
         let known = KnownDevice::new(server, Some(endpoint));
-        self.store.upsert_known(known.clone())?;
+        // نفس القاعدة: جهازنا ما يتخزنش كجهاز معروف
+        if known.info.device_id != self.identity.device_id() {
+            self.store.upsert_known(known.clone())?;
+        }
         Ok(PairOutcome {
             known,
             sas_code: sas,
