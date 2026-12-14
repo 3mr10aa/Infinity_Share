@@ -1,0 +1,92 @@
+name: android-apk
+
+# يبني APK للأندرويد على GitHub Actions.
+# بيشتغل تلقائيًا على أي push للفرع اللي فيه الملف ده، وكمان يدوي (workflow_dispatch)
+# لما الملف يكون موجود على الفرع الافتراضي.
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Cache cargo + cargo-ndk
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/cargo-ndk
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+
+      - name: Install cargo-ndk
+        run: command -v cargo-ndk >/dev/null 2>&1 || cargo install cargo-ndk --locked
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages (platform 36, build-tools 35.0.0, NDK 27)
+        run: |
+          sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          ls "$ANDROID_SDK_ROOT/ndk"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Build Rust core for Android (cargo-ndk) + generate UniFFI bindings
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
+            -o apps/android/app/src/main/jniLibs \
+            build --release -p continuum-share-ffi
+          cargo build -p continuum-share-ffi --lib
+          cargo run -p continuum-share-ffi --bin uniffi-bindgen -- generate \
+            --library target/debug/libcontinuum_share_ffi.so \
+            --language kotlin \
+            --out-dir apps/android/app/src/main/java
+          test -s apps/android/app/src/main/java/uniffi/continuum_share_ffi/continuum_share_ffi.kt
+          ls -l apps/android/app/src/main/jniLibs/*/
+
+      - name: Gradle assemble (prod debug APK)
+        working-directory: apps/android
+        env:
+          GRADLE_OPTS: -Xmx4g -Dorg.gradle.daemon=false
+        run: gradle :app:assembleProdDebug --no-daemon --stacktrace
+
+      - name: Collect APK + checksum
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          find apps/android/app/build/outputs/apk -name '*.apk' -print
+          cp apps/android/app/build/outputs/apk/prod/debug/*.apk out/ 2>/dev/null || cp $(find apps/android/app/build/outputs/apk -name '*.apk' | head -1) out/
+          cd out && sha256sum *.apk | tee apk.sha256 && ls -l
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: infinity-android-apk
+          path: out/*
+          if-no-files-found: error
