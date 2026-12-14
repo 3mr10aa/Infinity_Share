@@ -1784,7 +1784,9 @@ fun DevicesTab(
                     Button(onClick = {
                         scope.launch {
                             runCatching {
-                                withContext(Dispatchers.IO) { node.addPeer(ip.trim(), null) }
+                                // النواة بتقرا الوسيط الأول كـIP لوحده — التقسيم هنا
+                                val (host, port) = QrScan.splitHostPort(ip)
+                                withContext(Dispatchers.IO) { node.addPeer(host, port?.toUShort()) }
                                 refresh()
                             }.onFailure { note = it.message ?: "" }
                         }

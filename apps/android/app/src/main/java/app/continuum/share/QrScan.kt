@@ -69,15 +69,27 @@ object QrScan {
         return if (digits.length >= 6) digits.take(6) else null
     }
 
-    /** عنوان الجهاز من كود فيه ip أو ip:port أو ip:port:code. */
-    fun endpointFrom(raw: String): String? {
+    /**
+     * `host` أو `host:port` ← (host, port).
+     *
+     * النواة بتاخد العنوان والمنفذ **كوسيطين منفصلين**: الوسيط الأول بيتقرا كـIP
+     * لوحده، فـ`192.168.1.5:53317` كله في وسيط واحد بيرجع «invalid IP». عشان كده
+     * التقسيم بيحصل هنا مرة واحدة، والماسح والكتابة اليدوية بيمرّوا من نفس المكان.
+     */
+    fun splitHostPort(raw: String): Pair<String, Int?> {
         val s = raw.trim()
             .removePrefix("http://").removePrefix("https://").removePrefix("infinity://")
         val head = s.substringBefore("/").substringBefore("?").substringBefore(" ")
         val parts = head.split(":").map { it.trim() }.filter { it.isNotEmpty() }
-        val host = parts.firstOrNull() ?: return null
+        val host = parts.firstOrNull().orEmpty()
+        val port = parts.getOrNull(1)?.toIntOrNull()?.takeIf { it in 1..65535 }
+        return host to port
+    }
+
+    /** عنوان الجهاز للعرض من كود فيه ip أو ip:port أو ip:port:code. */
+    fun endpointFrom(raw: String): String? {
+        val (host, port) = splitHostPort(raw)
         if (!host.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))) return null
-        val port = parts.getOrNull(1)?.toIntOrNull()
-        return if (port != null && port in 1..65535) "$host:$port" else host
+        return if (port != null) "$host:$port" else host
     }
 }
