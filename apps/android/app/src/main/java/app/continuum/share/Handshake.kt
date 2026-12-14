@@ -220,11 +220,7 @@ fun HandshakeTile(
 ) {
     fun t(k: String) = Strings.t(lang, k)
     GlassCard(g, Modifier.fillMaxWidth(), strong = true) {
-        Text(
-            t("pairCode"), color = g.mute, fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp
-        )
-        Spacer(Modifier.height(10.dp))
+        // مش جاهزة: مفيش عنوان «كود اقتران» أصلًا، لأن مفيش كود — السبب والإجراء بس
         if (!gate.ready) {
             Text(
                 t(gate.noteKey.ifBlank { "off" }), color = g.ink, fontSize = 15.sp,
@@ -236,6 +232,11 @@ fun HandshakeTile(
             }
             return@GlassCard
         }
+        Text(
+            t("pairCode"), color = g.mute, fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp
+        )
+        Spacer(Modifier.height(10.dp))
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             if (qr != null) {
                 Box(
