@@ -1643,6 +1643,8 @@ fun ReceiveTab(
     var note by remember { mutableStateOf("") }
     var code by remember { mutableStateOf<String?>(null) }
     var lan by remember { mutableStateOf<List<String>>(emptyList()) }
+    // صف بوابة المتصفح بيفتح على الـQR بتاعها — الطية دي هي البوابة للآيفون
+    var portalOpen by remember { mutableStateOf(false) }
     // الحالة بقت على مستوى التطبيق: مش بتضيع لما تبدّل تبويب
     val webdrop = WebDropState.info
     // بوابة واي فاي مباشر: الحالة الحيّة — عنواننا، اسم الخدمة، والسبب لو مش جاهزة
@@ -1718,17 +1720,38 @@ fun ReceiveTab(
                         )
                     else t("off"),
                     if (webdrop != null) g.ok else g.mute.copy(alpha = 0.45f),
-                ) {
-                    TextButton(onClick = {
-                        scope.launch {
-                            if (webdrop == null) {
-                                runCatching { WebDropState.start(ctx, node, 900uL) }
-                                    .onFailure { note = it.message ?: "" }
-                            } else WebDropState.stop(ctx, node)
+                    onClick = { portalOpen = !portalOpen },
+                    trailing = {
+                        TextButton(onClick = {
+                            scope.launch {
+                                if (webdrop == null) {
+                                    runCatching { WebDropState.start(ctx, node, 900uL) }
+                                        .onFailure { note = it.message ?: "" }
+                                } else WebDropState.stop(ctx, node)
+                            }
+                        }) { Text(t(if (webdrop == null) "start" else "stop")) }
+                        Text(
+                            if (portalOpen) "\u25B4" else "\u25BE",
+                            color = g.mute, fontSize = 14.sp
+                        )
+                    },
+                )
+                if (portalOpen && webdrop != null) {
+                    // الـQR بتاع البوابة نفسها: للآيفون أو المتصفح اللي مش هيعرف حمولتنا
+                    val portalQr = remember(webdrop.toString()) {
+                        qrBitmap(webdrop.optString("qr_svg").ifEmpty { webdrop.optString("qrSvg") })
+                    }
+                    if (portalQr != null) {
+                        Box(
+                            Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                portalQr.asImageBitmap(), null,
+                                Modifier.size(180.dp).clip(RoundedCornerShape(18.dp))
+                            )
                         }
-                    }) { Text(t(if (webdrop == null) "start" else "stop")) }
-                }
-                if (webdrop != null) {
+                    }
                     val urls = webdrop.optJSONArray("urls")
                     if (urls != null) for (i in 0 until urls.length()) {
                         val url = urls.optString(i)
