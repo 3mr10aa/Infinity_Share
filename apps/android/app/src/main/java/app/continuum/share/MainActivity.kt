@@ -896,10 +896,13 @@ fun Main(
         }
     }
 
+    // المتجهّز للإرسال (مرفوع من تاب الإرسال عشان المسح يستخدمه برضه)
+    val staged = remember { mutableStateListOf<SendItem>() }
+    val textDraft = remember { mutableStateOf("") }
+
     /** Send staged files/text to the selected device via the real core. */
-    fun sendItems(items: List<SendItem>, to: Device? = null) {
-        val dev = to ?: selected
-        if (dev == null || dev.sendTarget == null) { status = t("chooseDevice"); return }
+    fun sendItems(items: List<SendItem>, dev: Device) {
+        if (dev.sendTarget == null) { status = t("chooseDevice"); return }
         // جهاز اتشاف بالواي فاي مباشر: مفيش هدف جاهز. بنوصل الأول، ونتحقق إنه
         // جهاز من تطبيقنا، وبعدين نبعت لجهاز النواة اللي ظهر على نفس العنوان.
         val p2p = dev.p2pAddress
@@ -981,6 +984,29 @@ fun Main(
         }
     }
 
+    /** الضغط على جهاز = إرسال المتجهّز له على طول. مفيش جهاز افتراضي ولا رجوع لجهاز تاني. */
+    fun sendStaged(d: Device) {
+        val items = staged.toList(); staged.clear()
+        val txt = textDraft.value; textDraft.value = ""
+        val sh = shared.toList(); shared.clear()
+        if (items.isEmpty() && txt.isBlank() && sh.isEmpty()) { status = t("writeText"); statusBad = false; return }
+        scope.launch {
+            val fromShare = withContext(Dispatchers.IO) {
+                sh.map { s ->
+                    when (s) {
+                        is SharedItem.TextItem -> SendItem.Text(s.text)
+                        is SharedItem.UriItem -> SendItem.FileItem(
+                            stageUri(ctx, s.uri),
+                            image = mimeOf(ctx, s.uri).startsWith("image/")
+                        )
+                    }
+                }
+            }
+            val all = items + fromShare + (if (txt.isNotBlank()) listOf(SendItem.Text(txt)) else emptyList())
+            sendItems(all, d)
+        }
+    }
+
     Column(
         Modifier.fillMaxSize()
             // الحشو من النظام: شريط الحالة + شريط التنقل + النوتش، والمحتوى مش بيتغطّى
@@ -1020,8 +1046,8 @@ fun Main(
                 androidx.compose.runtime.CompositionLocalProvider(LocalSeq provides seq) {
                 when (activeTab) {
                     0 -> SendTab(
-                        g, lang, devices, selected, { selectedId = it }, shared,
-                        ::sendItems, jobs, devError
+                        g, lang, devices, shared, staged, textDraft,
+                        ::sendStaged, jobs, devError
                     )
                     1 -> ReceiveTab(g, lang, node) { fix ->
                         // الشاشة ما بتطلبش صلاحية بنفسها: بتقول السبب والمضيف بيقرر،
@@ -1319,25 +1345,32 @@ fun DeviceRow(g: Glass, lang: String, d: Device, selected: Boolean, onClick: () 
 
 @Composable
 fun SendTab(
-    g: Glass, lang: String, devices: List<Device>, selected: Device?,
-    onSelect: (String) -> Unit, shared: MutableList<SharedItem>,
-    sendItems: (List<SendItem>, Device?) -> Unit, jobs: List<Job>,
+    g: Glass, lang: String, devices: List<Device>,
+    shared: MutableList<SharedItem>,
+    staged: MutableList<SendItem>, textDraft: androidx.compose.runtime.MutableState<String>,
+    sendStaged: (Device) -> Unit, jobs: List<Job>,
     devError: String
 ) {
     fun t(k: String) = Strings.t(lang, k)
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var slot by remember { mutableStateOf(0) }
-    var text by remember { mutableStateOf("") }
-    var clipText by remember { mutableStateOf<String?>(null) }
-    var clipImage by remember { mutableStateOf<Uri?>(null) }
-    var pickedImages by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    // -1 = مفيش كارت مفتوح. الصور والملفات والحافظة بتشتغل على طول، فالكارت للنص بس.
+    var slot by remember { mutableStateOf(-1) }
     var note by remember { mutableStateOf("") }
     var peerMenu by remember { mutableStateOf(false) }
+    var historyOpen by remember { mutableStateOf(false) }
+    var text by textDraft
 
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetMultipleContents()
-    ) { uris -> pickedImages = uris }
+    ) { uris ->
+        if (uris.isNotEmpty()) scope.launch {
+            val items = withContext(Dispatchers.IO) {
+                uris.map { SendItem.FileItem(stageUri(ctx, it), image = true) }
+            }
+            staged.addAll(items)
+        }
+    }
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetMultipleContents()
     ) { uris ->
@@ -1345,15 +1378,29 @@ fun SendTab(
             val items = withContext(Dispatchers.IO) {
                 uris.map { SendItem.FileItem(stageUri(ctx, it), image = mimeOf(ctx, it).startsWith("image/")) }
             }
-            sendItems(items, null)
+            staged.addAll(items)
         }
     }
     val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
         if (uri != null) scope.launch {
-            val staged = withContext(Dispatchers.IO) { stageTree(ctx, uri) }
-            sendItems(listOf(SendItem.FileItem(staged, folder = true)), null)
+            val folder = withContext(Dispatchers.IO) { stageTree(ctx, uri) }
+            staged.add(SendItem.FileItem(folder, folder = true))
+        }
+    }
+    // لصق فوري من الحافظة: صورة أو نص، من غير شريط لصق
+    fun pasteNow() {
+        val img = clipboardImageUri(ctx)
+        val txt = if (img == null) clipboardText(ctx) else null
+        when {
+            img != null -> scope.launch {
+                val f = withContext(Dispatchers.IO) { stageUri(ctx, img) }
+                staged.add(SendItem.FileItem(f, image = true, clipboardImage = true, mime = mimeOf(ctx, img)))
+                note = ""
+            }
+            txt != null -> { staged.add(SendItem.Text(txt, clipboard = true)); note = "" }
+            else -> note = t("clipEmpty")
         }
     }
 
@@ -1363,8 +1410,7 @@ fun SendTab(
             it.addAll(sanitizeCardOrder(parseCardOrder(Prefs.cardOrder(ctx)), SEND_CARD_IDS))
         }
     }
-    // تجهيز اللي متجهّز للإرسال (نفس خطوات زرار الإرسال، منسوخة عشان مسار
-    // المفضلة يبقى إضافة خالصة من غير أي تعديل على الزرار الشغال)
+    // تجهيز اللي وصل بالمشاركة من برا (زي ما كان)
     fun stagedItems(onReady: (List<SendItem>) -> Unit) {
         val items = shared.toList(); shared.clear()
         scope.launch {
@@ -1392,22 +1438,41 @@ fun SendTab(
         ctxOrder.add(to, id)
         Prefs.setCardOrder(ctx, encodeCardOrder(ctxOrder.toList()))
     }
+    // الأقرب الأول: متصل قريب، متصل بعيد، قريب غير مقترن، وبعدين الباقي
+    fun rank(d: Device) = when (d.presence) {
+        "online-nearby" -> 0; "online-remote" -> 1; "nearby-unpaired" -> 2; else -> 3
+    }
+    val sorted = devices.sortedBy { rank(it) }
 
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ctxOrder.forEach { cardId ->
             when (cardId) {
                 "target" -> item(key = "target") {
             GlassCard(g, Modifier.fillMaxWidth(), strong = true, onDragEnd = { dy -> moveCardTo("target", dy) }, onMeasured = { sz -> cardHeights["target"] = sz.height }) {
-                Text(t("sendTo"), color = g.mute, fontSize = 12.5.sp)
+                var boxW by remember { mutableStateOf(0) }
+                var boxH by remember { mutableStateOf(0) }
+                Box(Modifier.fillMaxWidth().onGloballyPositioned { boxW = it.size.width; boxH = it.size.height }) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { if (devices.isNotEmpty()) peerMenu = true },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(t("sendTo"), color = g.mute, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                        if (devices.isNotEmpty()) Text("\u25BE", color = g.mute, fontSize = 15.sp)
+                    }
+                    val menuW = if (boxW > 0) with(androidx.compose.ui.platform.LocalDensity.current) { boxW.toDp().value.toInt() } else 280
+                    DevicePickerMenu(
+                        g, lang, sorted, null, peerMenu, menuW, boxH,
+                        onDismiss = { peerMenu = false },
+                        onPick = { d -> peerMenu = false; sendStaged(d) },
+                        onToggleFav = { d -> Favorites.toggle(ctx, d.deviceId) },
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
-                val cur = selected
                 if (devices.isEmpty()) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(9.dp).clip(CircleShape).background(g.mute.copy(alpha = 0.4f)))
                         Spacer(Modifier.width(11.dp))
                         Text(t("devices"), color = g.mute, fontSize = 14.sp)
-                        Spacer(Modifier.weight(1f))
-                        Text("\u21E7", color = g.mute.copy(alpha = 0.6f), fontSize = 14.sp)
                     }
                     // السبب الحقيقي مكانه هنا كمان، مش في تاب الأجهزة بس
                     if (devError.isNotBlank()) {
@@ -1418,54 +1483,16 @@ fun SendTab(
                         )
                     }
                 } else {
-                    var boxW by remember { mutableStateOf(0) }
-                    var boxH by remember { mutableStateOf(0) }
-                    Box(Modifier.fillMaxWidth().onGloballyPositioned { boxW = it.size.width; boxH = it.size.height }) {
-                        val (pSrc, pPress) = pressScale()
-                        Row(
-                            Modifier.fillMaxWidth().then(pPress).clip(RoundedCornerShape(18.dp))
-                                .background(Color.White.copy(alpha = if (g.dark) 0.06f else 0.55f))
-                                .border(1.dp, Color.White.copy(alpha = if (g.dark) 0.18f else 0.85f), RoundedCornerShape(18.dp))
-                                .clickable(interactionSource = pSrc, indication = null) { peerMenu = true }
-                                .padding(horizontal = 14.dp, vertical = 13.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(Modifier.size(9.dp).clip(CircleShape).background(
-                                when (cur?.presence) {
-                                    "online-nearby" -> g.ok
-                                    "online-remote" -> g.ink.copy(alpha = 0.75f)
-                                    "nearby-unpaired" -> g.rose
-                                    else -> g.mute.copy(alpha = 0.55f)
-                                }
-                            ))
-                            Spacer(Modifier.width(11.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    cur?.alias?.ifBlank { cur.deviceId.take(8) } ?: t("chooseDevice"),
-                                    color = g.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    cur?.let { presenceText(lang, it) } ?: t("chooseDevice"),
-                                    color = g.mute, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Text("\u25BE", color = g.mute, fontSize = 15.sp)
-                        }
-                        // قائمة الاختيار الزجاجية (بتحل مكان DropdownMenu بتاع Material)
-                        val menuW = if (boxW > 0) with(androidx.compose.ui.platform.LocalDensity.current) { boxW.toDp().value.toInt() } else 280
-                        DevicePickerMenu(
-                            g, lang, devices, cur?.deviceId, peerMenu, menuW, boxH,
-                            onDismiss = { peerMenu = false },
-                            onPick = { d -> onSelect(d.deviceId); peerMenu = false },
-                            onToggleFav = { d -> Favorites.toggle(ctx, d.deviceId) },
-                        )
+                    // القايمة كلها هنا: الضغط على جهاز بيبعت المتجهّز له على طول
+                    sorted.forEach { d ->
+                        Spacer(Modifier.height(6.dp))
+                        DeviceRow(g, lang, d, false, { sendStaged(d) })
                     }
                 }
             }
             FavoritesCard(
                 g, lang, devices,
-                onSend = { d -> onSelect(d.deviceId); stagedItems { items -> sendItems(items, d) } },
+                onSend = { d -> sendStaged(d) },
                 onToggleFav = { d -> Favorites.toggle(ctx, d.deviceId) },
             )
                 }
@@ -1482,30 +1509,11 @@ fun SendTab(
                     )
                 }
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = {
-                        val items = shared.toList(); shared.clear()
-                        scope.launch {
-                            val send = withContext(Dispatchers.IO) {
-                                items.map { s ->
-                                    when (s) {
-                                        is SharedItem.TextItem -> SendItem.Text(s.text)
-                                        is SharedItem.UriItem -> SendItem.FileItem(
-                                            stageUri(ctx, s.uri),
-                                            image = mimeOf(ctx, s.uri).startsWith("image/")
-                                        )
-                                    }
-                                }
-                            }
-                            sendItems(send, null)
-                        }
-                    }) { Text(t("sendSelected")) }
-                    OutlinedButton(onClick = { shared.clear() }) { Text(t("clear")) }
-                }
+                OutlinedButton(onClick = { shared.clear() }) { Text(t("clear")) }
             }
                 }
                 "compose" -> item(key = "compose") {
-            // أربع خانات محايدة: زجاج + حافة رقيقة، مفيش أي تعبئة لون
+            // أربع خانات محايدة: زجاج + حافة رقيقة. كل خانة بتشتغل بمجرد الضغط
             val slots = listOf("images", "files", "clipboard", "text")
             Row(
                 Modifier.fillMaxWidth()
@@ -1536,7 +1544,14 @@ fun SendTab(
                                 ),
                                 RoundedCornerShape(22.dp)
                             )
-                            .clickable(interactionSource = sSrc, indication = null) { slot = i }
+                            .clickable(interactionSource = sSrc, indication = null) {
+                                when (i) {
+                                    0 -> { slot = -1; imagePicker.launch("image/*") }
+                                    1 -> { slot = -1; filePicker.launch("*/*") }
+                                    2 -> { slot = -1; pasteNow() }
+                                    else -> { slot = if (slot == 3) -1 else 3 }
+                                }
+                            }
                             .padding(vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -1548,86 +1563,9 @@ fun SendTab(
                 }
             }
                 }
-                "options" -> item(key = "options") {
-            when (slot) {
-                0 -> GlassCard(g, Modifier.fillMaxWidth(), onDragEnd = { dy -> moveCardTo("options", dy) }, onMeasured = { sz -> cardHeights["options"] = sz.height }) {
-                    Button(onClick = { imagePicker.launch("image/*") }, Modifier.fillMaxWidth()) {
-                        Text(t("pickImages"))
-                    }
-                    if (pickedImages.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(pickedImages) { uri ->
-                                val bmp = remember(uri) { thumb(ctx, uri) }
-                                if (bmp != null) Image(
-                                    bmp.asImageBitmap(), null,
-                                    Modifier.size(84.dp).clip(RoundedCornerShape(16.dp)),
-                                    contentScale = ContentScale.Crop
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        Button(onClick = {
-                            val uris = pickedImages; pickedImages = emptyList()
-                            scope.launch {
-                                val items = withContext(Dispatchers.IO) {
-                                    uris.map { SendItem.FileItem(stageUri(ctx, it), image = true) }
-                                }
-                                sendItems(items, null)
-                            }
-                        }, Modifier.fillMaxWidth()) {
-                            Text("${t("sendSelected")} (${pickedImages.size})")
-                        }
-                    }
-                }
-                1 -> GlassCard(g, Modifier.fillMaxWidth(), g.violet, onDragEnd = { dy -> moveCardTo("options", dy) }, onMeasured = { sz -> cardHeights["options"] = sz.height }) {
-                    Button(onClick = { filePicker.launch("*/*") }, Modifier.fillMaxWidth()) {
-                        Text(t("pickFiles"))
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedButton(onClick = { folderPicker.launch(null) }, Modifier.fillMaxWidth()) {
-                        Text(t("pickFolder"))
-                    }
-                }
-                2 -> GlassCard(g, Modifier.fillMaxWidth(), g.cyan, onDragEnd = { dy -> moveCardTo("options", dy) }, onMeasured = { sz -> cardHeights["options"] = sz.height }) {
-                    Button(onClick = {
-                        clipImage = clipboardImageUri(ctx)
-                        clipText = if (clipImage == null) clipboardText(ctx) else null
-                        if (clipImage == null && clipText == null) note = t("clipEmpty") else note = ""
-                    }, Modifier.fillMaxWidth()) { Text(t("paste")) }
-                    clipImage?.let { uri ->
-                        Spacer(Modifier.height(12.dp))
-                        val bmp = remember(uri) { thumb(ctx, uri, 640) }
-                        if (bmp != null) Image(
-                            bmp.asImageBitmap(), null,
-                            Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(18.dp)),
-                            contentScale = ContentScale.Crop
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Button(onClick = {
-                            scope.launch {
-                                val staged = withContext(Dispatchers.IO) { stageUri(ctx, uri) }
-                                sendItems(listOf(SendItem.FileItem(
-                                    staged, image = true, clipboardImage = true, mime = mimeOf(ctx, uri)
-                                )), null)
-                            }
-                        }, Modifier.fillMaxWidth()) { Text(t("send")) }
-                    }
-                    clipText?.let { txt ->
-                        Spacer(Modifier.height(12.dp))
-                        Text(txt, color = g.ink, maxLines = 6, overflow = TextOverflow.Ellipsis)
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(onClick = { sendItems(listOf(SendItem.Text(txt, clipboard = true)), null) }) {
-                                Text(t("send"))
-                            }
-                            OutlinedButton(onClick = { setClipboard(ctx, txt); note = t("copied") }) {
-                                Text(t("copy"))
-                            }
-                        }
-                    }
-                }
-                else -> GlassCard(g, Modifier.fillMaxWidth(), onDragEnd = { dy -> moveCardTo("options", dy) }, onMeasured = { sz -> cardHeights["options"] = sz.height }) {
+                "options" -> if (slot == 3 || staged.isNotEmpty() || note.isNotEmpty()) item(key = "options") {
+            GlassCard(g, Modifier.fillMaxWidth(), onDragEnd = { dy -> moveCardTo("options", dy) }, onMeasured = { sz -> cardHeights["options"] = sz.height }) {
+                if (slot == 3) {
                     OutlinedTextField(
                         value = text, onValueChange = { text = it },
                         placeholder = { Text(t("writeText")) },
@@ -1635,18 +1573,38 @@ fun SendTab(
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(onClick = {
-                            if (text.isNotBlank()) { sendItems(listOf(SendItem.Text(text)), null); text = "" }
-                        }) { Text(t("send")) }
+                        OutlinedButton(onClick = {
+                            clipboardText(ctx)?.let { text = text + it } ?: run { note = t("clipEmpty") }
+                        }) { Text(t("pasteShort")) }
                         OutlinedButton(onClick = {
                             if (text.isNotBlank()) { setClipboard(ctx, text); note = t("copied") }
                         }) { Text(t("copy")) }
                     }
                 }
-            }
-            if (note.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Text(note, color = g.mute, fontSize = 13.sp)
+                if (staged.isNotEmpty()) {
+                    if (slot == 3) Spacer(Modifier.height(10.dp))
+                    staged.toList().forEach { it0 ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                TransferLog.prettyName(it0.name), color = g.ink, fontSize = 14.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                "\u2715", color = g.mute, fontSize = 15.sp,
+                                modifier = Modifier.clickable { staged.remove(it0) }.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(onClick = { folderPicker.launch(null) }) { Text(t("pickFolder")) }
+                }
+                if (note.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(note, color = g.mute, fontSize = 13.sp)
+                }
             }
                 }
                 "jobs" -> if (jobs.isNotEmpty() || TransferLog.entries.isNotEmpty()) item(key = "jobs") {
