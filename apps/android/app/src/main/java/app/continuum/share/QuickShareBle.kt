@@ -19,7 +19,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
-import app.infinity.quickshare.p0.QuickSharePrefs
 import java.security.SecureRandom
 import java.util.UUID
 
@@ -70,6 +69,10 @@ object QuickShareBle {
     private var advertising = false
     private var foreground = true
     private var qrOpen = false
+
+    /** المحرك بيقول إمتى منفذ المستقبل بقى سامع فعلًا. */
+    @Volatile
+    private var receiverReady = false
     private var pulseAt = 0L
     private var running = false
 
@@ -83,10 +86,17 @@ object QuickShareBle {
      * إعلان من غير مستقبل بيخلّي الطرف التاني يشوفنا ويجرّب يتصل وما يلاقيش حد.
      */
     fun enabled(context: Context) =
-        prefs(context).getBoolean("bleQuickShare", false) && QuickSharePrefs.enabled(context)
+        prefs(context).getBoolean("bleQuickShare", false)
 
     fun setEnabled(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean("bleQuickShare", value).apply()
+        reconcile()
+    }
+
+    /** منفذ المستقبل ظهر = مسموح نعلن. بيتنادى من ShareEngine. */
+    fun setReceiverReady(ready: Boolean) {
+        if (receiverReady == ready) return
+        receiverReady = ready
         reconcile()
     }
 
@@ -161,7 +171,9 @@ object QuickShareBle {
             return
         }
         if (scanCallback == null) startScanning()
-        startAdvertising()
+        // مفيش إعلان قبل ما يكون فيه مستقبل سامع فعلًا: الإعلان لوحده بيخلّي
+        // الطرف التاني يشوفنا، يدوس، وما يلاقيش حد. المحرك بيقول لنا إمتى.
+        if (receiverReady) startAdvertising() else stopAdvertising()
     }
 
     /** الصلاحيات المطلوبة حسب إصدار أندرويد — الواجهة بتطلبها لما الـtoggle يتفتح. */

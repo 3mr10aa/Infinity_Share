@@ -15,7 +15,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import app.infinity.quickshare.p0.QuickShareInboxService
-import app.infinity.quickshare.p0.QuickSharePrefs
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
@@ -89,9 +88,14 @@ object QuickShareMdns {
     private fun prefs(context: Context) =
         context.getSharedPreferences("infinity", Context.MODE_PRIVATE)
 
-    /** نفس مفتاح الـtoggle بتاع البلوتوث — إعلان واحد، مفتاح واحد. */
+    /**
+     * المفتاح لوحده — مفيش نافذة زمنية هنا.
+     *
+     * السجل ده هو اللي بيعرّفنا، وربطه بنافذة الاستقبال كان بيخلّي الجهاز يختفي
+     * في صمت بعد ربع ساعة. القرار كله بقى في ShareEngine.
+     */
     fun enabled(context: Context) =
-        prefs(context).getBoolean("bleQuickShare", false) && QuickSharePrefs.enabled(context)
+        prefs(context).getBoolean("bleQuickShare", false)
 
     fun setEnabled(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean("bleQuickShare", value).apply()
@@ -123,6 +127,16 @@ object QuickShareMdns {
         if (foreground == value) return
         foreground = value
         if (running) reconcile()
+    }
+
+    /**
+     * نكزة فورية: بنعيد التقييم حالًا بدل ما نستنى التكة الجاية.
+     *
+     * المحرك بيناديها أول ما منفذ المستقبل يظهر، فالسجل بيتسجل في اللحظة اللي
+     * بيبقى فيها المنفذ حقيقي — مش بنسجّل بمنفذ غلط ونستبدله بعد ٢٠ ثانية.
+     */
+    fun refresh() {
+        if (running) reconcile() else ctx?.let { start(it) }
     }
 
     /** إيقاف كامل — بيتنادى لما الـtoggle يتقفل. */

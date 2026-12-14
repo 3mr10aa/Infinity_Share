@@ -53,7 +53,7 @@ public class QuickShareInboxService : Service() {
     override fun onCreate() {
         super.onCreate()
         startForegroundNow()
-        if (!QuickSharePrefs.enabled(this)) {
+        if (!QuickSharePrefs.keyOn(this)) {
             Log.i(TAG, "استقبال Quick Share مقفول من الإعدادات — الخدمة هتتوقف")
             stopSelf()
             return
@@ -157,7 +157,7 @@ public class QuickShareInboxService : Service() {
      * وقت الطلب بنرفض فورًا.
      */
     private fun requestConsent(connection: InboundConnection, metadata: TransferMetadata) {
-        if (!QuickSharePrefs.enabled(this)) {
+        if (!QuickSharePrefs.keyOn(this)) {
             Log.i(TAG, "مفتاح الاستقبال مقفول — رفض الطلب فورًا")
             connection.submitUserConsent(false)
             return
@@ -177,25 +177,20 @@ public class QuickShareInboxService : Service() {
     }
 
     /**
-     * نافذة الاستقبال محدودة: لما الوقت يخلص بنقفل المفتاح ونوقف الخدمة،
-     * فالإشعار بيختفي والاستقبال التلقائي بيقف لوحده.
+     * النافذة الزمنية بقت للمعلومة بس.
+     *
+     * كانت بتقفل المفتاح وتوقف الخدمة بعد [QuickSharePrefs.RECEIVE_WINDOW_MINUTES]
+     * دقيقة، فالإعلان بيفضل موجود والمستقبل واقف — نفس عَرَض «بيبان وما بيردّش».
+     * دلوقتي المفتاح هو الوحيد اللي بيقفل، والخدمة بتفضل شغالة طول ما هو مفتوح.
      */
     private fun watchReceiveWindow() {
         scope.launch {
-            val remaining = QuickSharePrefs.remainingMillis(this@QuickShareInboxService)
-            if (remaining <= 0L) {
-                Log.i(TAG, "نافذة الاستقبال خلصت قبل ما نبدأ — بنوقف")
-                QuickSharePrefs.setEnabled(this@QuickShareInboxService, false)
-                stopSelf()
-                return@launch
-            }
-            delay(remaining)
+            delay(QuickSharePrefs.RECEIVE_WINDOW_MINUTES * 60_000L)
             Log.i(
                 TAG,
-                "نافذة الاستقبال خلصت (${QuickSharePrefs.RECEIVE_WINDOW_MINUTES} دقيقة) — بنقفل المفتاح ونوقف الخدمة",
+                "نافذة الاستقبال (${QuickSharePrefs.RECEIVE_WINDOW_MINUTES} دقيقة) خلصت — " +
+                    "الخدمة بتفضل شغالة لأن المفتاح لسه مفتوح",
             )
-            QuickSharePrefs.setEnabled(this@QuickShareInboxService, false)
-            stopSelf()
         }
     }
 

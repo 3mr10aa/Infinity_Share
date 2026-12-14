@@ -50,6 +50,26 @@ public object QuickSharePrefs {
         return (expiresAt - System.currentTimeMillis()).coerceAtLeast(0L)
     }
 
+    /**
+     * المفتاح لوحده، من غير أي اعتبار للنافذة الزمنية.
+     *
+     * النافذة ([enabled]) كانت بتقفل كل حاجة بعد ١٥ دقيقة، والجهاز كان بيختفي
+     * من الشبكة والشاشة لسه بتقول «مفتوح». اللي بيقرر دلوقتي هو ShareEngine
+     * في التطبيق، والخدمة والـboot provider بيقروا المفتاح ده.
+     */
+    public fun keyOn(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_ENABLED, false)
+
+    /** بيكتب المفتاح من غير ما يفتح نافذة — النافذة بقت مش مستخدمة في القرار. */
+    public fun setKeyOn(context: Context, on: Boolean) {
+        val prefs = prefs(context)
+        if (on) {
+            prefs.edit().putBoolean(KEY_ENABLED, true).apply()
+        } else {
+            disable(prefs)
+        }
+    }
+
     private fun disable(prefs: android.content.SharedPreferences) {
         prefs.edit().putBoolean(KEY_ENABLED, false).putLong(KEY_EXPIRES_AT, 0L).apply()
     }

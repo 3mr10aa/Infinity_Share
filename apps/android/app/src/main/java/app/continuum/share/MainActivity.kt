@@ -137,8 +137,8 @@ class MainActivity : ComponentActivity() {
         DiscoveryLoop.start()
         // كل ميزة ورا toggle: أي استثناء هنا بيتحوّل لصمت — عمره ما بيقفل التطبيق
         // (ميزة بتقفل التطبيق أسوأ من ميزة مش موجودة)
-        runCatching { QuickShareBle.start(this) }
-        runCatching { QuickShareMdns.start(this) }
+        // المحرك الواحد بيشغّل كل لهجات Quick Share: السجل، البلوتوث، المستقبل، والبحث
+        runCatching { ShareEngine.start(this) }
         runCatching { WifiDirectLink.start(this, NodeHolder.handle) }
         // المفضلة: بتتقري من التفضيلات مرة كل دخول عشان النجمة تبان صح
         Favorites.load(this)
@@ -151,15 +151,9 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         DiscoveryLoop.stop()
-        // «الاستقبال في الخلفية» مفعّل؟ إعلان البلوتوث ومسحه بيفضلوا شغالين
-        // (بوضع موفّر للطاقة)، وإلا بنقفلهم زي الأول
-        if (Prefs.receiveBg(this)) {
-            runCatching { QuickShareBle.setForeground(false) }
-        } else {
-            runCatching { QuickShareBle.stop() }
-        }
-        // الواي فاي بيسكت في الخلفية إلا لو المستخدم مفعّل الاستقبال في الخلفية
-        runCatching { QuickShareMdns.setForeground(false) }
+        // الخلفية بتخفّض وضع البلوتوث بس. الإعلان والمستقبل بيفضلوا شغالين طول ما
+        // المفتاح مفتوح — الاختفاء في الخلفية هو نفسه العَرَض اللي بنصلحه.
+        runCatching { ShareEngine.setForeground(false) }
         runCatching { WifiDirectLink.stop() }
     }
 
@@ -176,8 +170,8 @@ class MainActivity : ComponentActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 9 || requestCode == 10) {
-            runCatching { QuickShareBle.start(this) }
-            runCatching { QuickShareMdns.start(this) }
+            // بعد الموافقة بنكزّ المحرك فورًا بدل ما نستنى التكة الجاية
+            runCatching { ShareEngine.refresh() }
             runCatching { WifiDirectLink.start(this, NodeHolder.handle) }
         }
     }

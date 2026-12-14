@@ -503,9 +503,12 @@ fun SettingsTab(
                 SettingRow(
                     g, t("bleQs"),
                     subtitle = t("bleQsDesc") +
+                        (if (ShareEngine.note.isNotEmpty()) " · " + t(ShareEngine.note) else "") +
                         (if (QuickShareBle.note.isNotEmpty()) " · " + t(QuickShareBle.note) else "") +
                         (if (QuickShareMdns.note.isNotEmpty()) " · " + t(QuickShareMdns.note) else "") +
-                        (if (bleQs) " · بيقفل لوحده بعد " + QuickSharePrefs.RECEIVE_WINDOW_MINUTES + " دقيقة" else "") +
+                        (if (QuickShareBrowser.note.isNotEmpty()) " · " + t(QuickShareBrowser.note) else "") +
+                        // الأجهزة اللي شفناها إحنا بنفس النوع — الاتجاه التاني
+                        (if (bleQs) " · " + t("qsPeers") + " " + QuickShareBrowser.peers.size else "") +
                         // معرّف الإعلان: هو اللي بيبان في قايمة Quick Share جانب الاسم.
                         // لو ظهرت هويتين للجهاز في القايمة، يبقى فيه مصدر إعلان تاني برّه التطبيق ده.
                         (if (bleQs) " · " + String(QuickShareBle.endpointId(ctx), Charsets.US_ASCII) else ""),
@@ -514,21 +517,15 @@ fun SettingsTab(
                             checked = bleQs,
                             onCheckedChange = { v ->
                                 bleQs = v
-                                // مفتاح واحد = تلاتة مع بعض: البلوتوث، السجل، والمستقبل.
-                                // ولما المستقبل ميكونش شغال، السجل مش بيتنشر أصلًا.
-                                QuickSharePrefs.setEnabled(ctx, v)
-                                QuickShareBle.setEnabled(ctx, v)
-                                // إعلان الواي فاي بيمشي ورا نفس المفتاح
-                                QuickShareMdns.setEnabled(ctx, v)
+                                // مفتاح واحد = كل اللهجات مع بعض. القرار كله في ShareEngine،
+                                // ومفيش لهجة بتقرر لوحدها إنها «شغالة».
+                                ShareEngine.setEnabled(ctx, v)
                                 if (v) {
-                                    QuickShareInboxService.start(ctx)
                                     (ctx as? android.app.Activity)?.let { act ->
                                         androidx.core.app.ActivityCompat.requestPermissions(
                                             act, QuickShareBle.neededPermissions(), 9
                                         )
                                     }
-                                } else {
-                                    QuickShareInboxService.stop(ctx)
                                 }
                             }
                         )

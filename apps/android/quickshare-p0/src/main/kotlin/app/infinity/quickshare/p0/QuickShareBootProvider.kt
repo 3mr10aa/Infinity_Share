@@ -22,7 +22,7 @@ import android.util.Log
 public class QuickShareBootProvider : ContentProvider() {
     override fun onCreate(): Boolean {
         val appContext = context ?: return false
-        if (!QuickSharePrefs.enabled(appContext)) {
+        if (!QuickSharePrefs.keyOn(appContext)) {
             Log.i(TAG, "boot provider: استقبال Quick Share مقفول، مش هنشغل حاجة")
             return true
         }
