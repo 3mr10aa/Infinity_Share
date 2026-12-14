@@ -1,0 +1,42 @@
+name: uniffi-bindings
+
+# Generates the UniFFI Kotlin bindings exactly as uniffi-bindgen produces them and uploads the file.
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bindings:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-reg-${{ runner.os }}-v1
+      - name: Generate bindings
+        run: |
+          set -euo pipefail
+          echo "HEAD=$(git rev-parse HEAD)"
+          echo "TREE=$(git rev-parse HEAD^{tree})"
+          cargo build -p continuum-share-ffi --lib
+          cargo run -p continuum-share-ffi --bin uniffi-bindgen -- generate \
+            --library target/debug/libcontinuum_share_ffi.so \
+            --language kotlin \
+            --out-dir out-bindings
+          find out-bindings -type f -print
+          sha256sum out-bindings/uniffi/continuum_share_ffi/continuum_share_ffi.kt
+          stat -c '%n %s bytes' out-bindings/uniffi/continuum_share_ffi/continuum_share_ffi.kt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uniffi-bindings
+          path: out-bindings/**/*.kt
+          if-no-files-found: error
