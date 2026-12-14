@@ -1138,7 +1138,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_continuum_share_ffi_checksum_method_nodehandle_send_folder() != 6592.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_continuum_share_ffi_checksum_method_nodehandle_send_folder_progress() != 35452.toShort()) {
+    if (lib.uniffi_continuum_share_ffi_checksum_method_nodehandle_send_folder_progress() != 22281.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_continuum_share_ffi_checksum_method_nodehandle_send_text() != 58276.toShort()) {
@@ -1559,6 +1559,10 @@ public interface NodeHandleInterface {
     
     fun `sendFolder`(`peer`: kotlin.String, `path`: kotlin.String): kotlin.String
     
+    /**
+     * إرسال مجلد أو ملف واحد، وبيبلّغ تقدّم بالبايت عن طريق `listener`.
+     * (ملف واحد بيمشي من نفس المدخل عشان الواجهة تفضل واجهة واحدة.)
+     */
     fun `sendFolderProgress`(`peer`: kotlin.String, `path`: kotlin.String, `listener`: ProgressListener): kotlin.String
     
     fun `sendText`(`peer`: kotlin.String, `text`: kotlin.String): kotlin.String
@@ -1913,6 +1917,10 @@ open class NodeHandle: Disposable, AutoCloseable, NodeHandleInterface {
     
 
     
+    /**
+     * إرسال مجلد أو ملف واحد، وبيبلّغ تقدّم بالبايت عن طريق `listener`.
+     * (ملف واحد بيمشي من نفس المدخل عشان الواجهة تفضل واجهة واحدة.)
+     */
     @Throws(FfiException::class)override fun `sendFolderProgress`(`peer`: kotlin.String, `path`: kotlin.String, `listener`: ProgressListener): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
