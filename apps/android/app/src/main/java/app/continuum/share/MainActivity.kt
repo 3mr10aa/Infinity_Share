@@ -1098,7 +1098,7 @@ fun Main(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            Text(icon, color = if (on) g.ink else g.mute, fontSize = 19.sp)
+                            Text(icon, color = if (on) g.ink else g.mute, fontSize = 17.sp)
                         }
                     }
                 }
