@@ -1,0 +1,73 @@
+name: android-compile
+
+# Compile-only check: does the Kotlin compile against the regenerated UniFFI binding?
+# No release build, no signing, no published artifact.
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK (use the runner's preinstalled SDK)
+        run: |
+          set -euo pipefail
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install "platforms;android-36" "build-tools;35.0.0"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Compile prod debug Kotlin (no packaging, no signing)
+        working-directory: apps/android
+        env:
+          GRADLE_OPTS: -Xmx4g
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if gradle :app:compileProdDebugKotlin --no-daemon --max-workers=2 --stacktrace \
+              -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1024m" \
+              -Dorg.gradle.internal.repository.max.retries=6 \
+              -Dorg.gradle.internal.repository.initial.backoff=3000; then
+              exit 0
+            fi
+            echo "attempt $attempt failed; retrying in 45s" >&2
+            sleep 45
+          done
+          echo "compile failed 3 times" >&2
+          exit 1
+
+      - name: Provenance
+        run: |
+          set -euo pipefail
+          B=apps/android/app/src/main/java/uniffi/continuum_share_ffi/continuum_share_ffi.kt
+          echo "head=$(git rev-parse HEAD)"
+          echo "parent=$(git rev-parse HEAD^)"
+          echo "binding sha256=$(sha256sum "$B" | cut -d' ' -f1)"
+          echo "binding bytes=$(stat -c %s "$B")"
+          echo "binding git blob=$(git hash-object "$B")"
+          echo "checksum line:"
+          grep -n 'checksum_method_nodehandle_send_folder_progress' "$B" || true
+          echo "--- CI changes on top of the parent commit ---"
+          git status --porcelain
+          git diff
