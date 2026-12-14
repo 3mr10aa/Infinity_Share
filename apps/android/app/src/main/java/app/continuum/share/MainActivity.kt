@@ -19,6 +19,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -140,6 +141,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        runCatching {
+            window.setBackgroundDrawable(
+                android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+            )
+        }
         // لو النود مات (إغلاق ذاتي أو الخدمة اتقتلت) نرجّعه: الاستقبال يبقى شغال
         if (NodeHolder.handle == null) TransferService.start(this)
         // بحث تلقائي عن الأجهزة طول ما إحنا في المقدمة (مفيش حاجة بتشتغل في الخلفية)
@@ -157,8 +163,31 @@ class MainActivity : ComponentActivity() {
         wallpaperTick.intValue++
     }
 
+    /**
+     * خلفية النافذة وقت الخروج: النافذة شفافة عشان ورق الحائط، فلقطة «التطبيقات
+     * الأخيرة» كانت بتطلع من غير خلفية والكروت طايرة. بنرسم القاعدة الصلبة (نفس
+     * تدرّج الثيم) لحظة الخروج بس، وبنرجّعها شفافة في onResume — الشكل جوه
+     * التطبيق مابيتغيّرش.
+     */
+    private fun snapshotBase() {
+        runCatching {
+            val pref = Prefs.theme(this)
+            val night = (resources.configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+            val dark = when (pref) { "dark" -> true; "light" -> false; else -> night }
+            val cols = glass(dark).bg.map { it.toArgb() }.toIntArray()
+            window.setBackgroundDrawable(
+                android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, cols
+                )
+            )
+        }
+    }
+
     override fun onPause() {
         super.onPause()
+        snapshotBase()
         DiscoveryLoop.stop()
         // الخلفية بتخفّض وضع البلوتوث بس. الإعلان والمستقبل بيفضلوا شغالين طول ما
         // المفتاح مفتوح — الاختفاء في الخلفية هو نفسه العَرَض اللي بنصلحه.
