@@ -89,6 +89,7 @@ public class QuickShareInboxService : Service() {
         // الملكية بتتاخد هنا مرة واحدة: بعد السطر ده مفيش فتح جديد بيفضل شغال.
         val hostToStop = synchronized(hostLock) {
             destroyed = true
+            hostActive = false
             val current = bleHost
             bleHost = null
             current
@@ -189,10 +190,14 @@ public class QuickShareInboxService : Service() {
                     false
                 } else {
                     bleHost = host
+                    hostActive = true
                     true
                 }
             }
-            if (!keep) host.stop()
+            if (!keep) {
+                hostActive = false
+                host.stop()
+            }
         } else {
             host.stop()
         }
@@ -255,7 +260,16 @@ public class QuickShareInboxService : Service() {
         @Volatile
         private var boundPort: Int? = null
 
+        /**
+         * هل مضيف GATT شغال فعلًا؟ الإعلان على البلوتوث مربوط بالحقيقة دي،
+         * مش بمنفذ المستقبل لوحده: ممكن المنفذ شغال والبلوتوث مقفول.
+         */
+        @Volatile
+        private var hostActive: Boolean = false
+
         public fun listeningPort(): Int? = boundPort
+
+        public fun bleHostActive(): Boolean = hostActive
 
         /** مهلة الموافقة على الاستقبال. بعدها رفض، مش قبول. */
         internal const val CONSENT_TIMEOUT_MS: Long = 60_000L
