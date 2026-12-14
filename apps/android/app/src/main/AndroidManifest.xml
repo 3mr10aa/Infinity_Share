@@ -69,6 +69,12 @@
             android:exported="false"
             android:stopWithTask="true"
             android:foregroundServiceType="dataSync" />
+        <!-- تنزيل التحديث: خدمة في المقدمة عشان ما يقطعش لو الشاشة اتقفلت. -->
+        <service
+            android:name=".UpdateService"
+            android:exported="false"
+            android:stopWithTask="true"
+            android:foregroundServiceType="dataSync" />
             <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

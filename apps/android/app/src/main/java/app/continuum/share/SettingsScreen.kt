@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,7 +53,6 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import uniffi.continuum_share_ffi.NodeHandle
 
 /* الإعدادات: أقسام بعنوانها برّه الكارت، وجوه الكارت صفوف بسطر واحد.
@@ -267,10 +267,18 @@ fun SettingsTab(
     var aliasDraft by remember { mutableStateOf(alias) }
     var aliasDialog by remember { mutableStateOf(false) }
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
-    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
 
     fun oneUpdateFlow() {
-        if (busy) return
+        if (busy || UpdateState.running) return
+        // خلص تنزيل قبل كده؟ الزرار بيفتح المثبّت بدل ما يعيد التنزيل.
+        if (UpdateState.phase == UpdateState.Phase.READY) {
+            val f = UpdateState.file
+            if (f != null && f.isFile) {
+                UpdateState.installPending = false
+                updMsg = runCatching { Updater.install(ctx, f) }.getOrNull() ?: t("updateReady")
+                return
+            }
+        }
         busy = true
         updMsg = t("checking")
         updPct = null
@@ -278,42 +286,51 @@ fun SettingsTab(
             val r = withContext(Dispatchers.IO) { Updater.check(repo, cur) }
             when (r) {
                 is Updater.Result.Found -> {
+                    // التنزيل مابقاش هنا: الخدمة بتكمّل لو الشاشة اتقفلت أو المستخدم خرج،
+                    // والحالة في UpdateState — مش في composition دي.
                     updMsg = t("downloading")
-                    // التنزيل: الحالة بتتحدّث بالبايت اللي وصل، وفيه سقف زمني
-                    // عشان ماتفضلش «بينزّل…» واقفة لو الشبكة نامت، وأي خطأ بيظهر مش بيتخفي.
-                    val outcome = withContext(Dispatchers.IO) {
-                        runCatching {
-                            val f = java.io.File(ctx.cacheDir, "update.apk")
-                            withTimeout(240_000L) {
-                                Updater.download(r.url, f) { done, total ->
-                                    val pct = if (total > 0) ((done * 100) / total).toInt() else null
-                                    mainHandler.post {
-                                        updPct = pct
-                                        updMsg = t("downloading") + " " +
-                                            if (pct != null) "$pct%" else "${done / 1024} KB"
-                                    }
-                                }
-                            }
-                            Updater.install(ctx, f)
-                        }
-                    }
-                    val err = outcome.getOrElse { e ->
-                        if (e is kotlinx.coroutines.TimeoutCancellationException) t("updFailed")
-                        else e.message ?: t("updFailed")
-                    }
-                    if (err != null) {
-                        updMsg = err
-                        updPct = null
-                    } else {
-                        updPct = 100
-                        updMsg = t("updateReady")
-                    }
+                    UpdateService.start(ctx, r.url)
                 }
                 Updater.Result.None -> updMsg = t("updNone")
                 Updater.Result.UpToDate -> updMsg = t("updCurrent")
                 is Updater.Result.Failed -> updMsg = t("updFailed")
             }
             busy = false
+        }
+    }
+
+    // حالة التنزيل بتتقرا من UpdateState: عايشة برّه الشاشة، فلو رجع بعد ما خرج
+    // بيلاقي التنزيل ماشي أو خلص — مش بيبدأ من الأول.
+    LaunchedEffect(Unit) {
+        snapshotFlow { Triple(UpdateState.phase, UpdateState.pct, UpdateState.message) }
+            .collect { (phase, pct, msg) ->
+                when (phase) {
+                    UpdateState.Phase.DOWNLOADING -> {
+                        updPct = pct
+                        updMsg = t("downloading") + (if (pct != null) " $pct%" else "")
+                    }
+                    UpdateState.Phase.READY -> {
+                        updPct = 100
+                        updMsg = t("updateReady")
+                    }
+                    UpdateState.Phase.FAILED -> {
+                        updPct = null
+                        updMsg = msg.ifEmpty { t("updFailed") }
+                    }
+                    UpdateState.Phase.IDLE -> {}
+                }
+            }
+    }
+
+    // خلص ووصل هنا: المثبّت بيتفتح من الواجهة مرة واحدة (الخدمة ممنوع عليها تفتح شاشة).
+    LaunchedEffect(UpdateState.phase) {
+        if (UpdateState.phase == UpdateState.Phase.READY && UpdateState.installPending) {
+            UpdateState.installPending = false
+            val f = UpdateState.file
+            if (f != null && f.isFile) {
+                val err = runCatching { Updater.install(ctx, f) }.getOrNull()
+                if (err != null) updMsg = err
+            }
         }
     }
 
@@ -755,7 +772,18 @@ fun SettingsTab(
                 SettingRow(
                     g, t("update"),
                     subtitle = if (updMsg.isNotEmpty()) updMsg else null,
-                    control = { ActionButton(g, if (busy) t("checking") else t("update"), !busy && !sideBuild) { oneUpdateFlow() } }
+                    control = {
+                        ActionButton(
+                            g,
+                            when {
+                                busy -> t("checking")
+                                UpdateState.running -> t("downloading")
+                                UpdateState.phase == UpdateState.Phase.READY -> t("install")
+                                else -> t("update")
+                            },
+                            !busy && !UpdateState.running && !sideBuild
+                        ) { oneUpdateFlow() }
+                    }
                 )
                 SettingDivider(g)
                 SettingRow(
@@ -767,7 +795,7 @@ fun SettingsTab(
                         )
                     }
                 )
-                if (busy && updPct != null) {
+                if (UpdateState.running && updPct != null) {
                     SettingDivider(g)
                     Box(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                         LinearProgressIndicator(
