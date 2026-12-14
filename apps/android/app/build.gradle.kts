@@ -50,7 +50,7 @@ android {
         create("prod") {
             dimension = "edition"
             // الإصدار الحقيقي: نفس المعرّف ونفس مفتاح الإنتاج
-            signingConfig = signingConfigs.getByName("release")
+            if (ksProps.getProperty("storeFile") != null) signingConfig = signingConfigs.getByName("release")
         }
         create("dev") {
             dimension = "edition"
