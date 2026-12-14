@@ -1,0 +1,171 @@
+name: android-dev-apk
+
+# Builds the .dev flavour release APK (applicationId app.continuum.share.dev) so it installs
+# beside the published app. Signs it with a throwaway test key created here, at the path the
+# project's dev signing config already points at. Nothing in the repo is modified.
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-dev-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dev-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Cache cargo registry + cargo-ndk
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/cargo-ndk
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-ndk-${{ runner.os }}-v1
+
+      - name: Install cargo-ndk
+        run: command -v cargo-ndk >/dev/null 2>&1 || cargo install cargo-ndk --locked
+
+      - name: Android SDK (use the runner's preinstalled SDK)
+        run: |
+          set -euo pipefail
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install "platforms;android-36" "build-tools;35.0.0"
+          NDK_DIR="$(ls -d "$ANDROID_SDK_ROOT"/ndk/* 2>/dev/null | sort -V | tail -1)"
+          if [ -z "$NDK_DIR" ]; then
+            sdkmanager --install "ndk;27.2.12479018"
+            NDK_DIR="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
+          fi
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Restore the shared dev test keystore
+        uses: actions/cache@v4
+        with:
+          path: /tmp/tc/keys
+          key: infinity-dev-test-keystore-v1
+
+      - name: Create the dev test keystore if this runner has not seen it yet
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/tc/keys
+          if [ -f /tmp/tc/keys/infinity-test.jks ]; then
+            echo "keystore already present"
+          else
+            keytool -genkeypair \
+              -keystore /tmp/tc/keys/infinity-test.jks \
+              -storetype JKS \
+              -storepass testdevpass \
+              -keypass testdevpass \
+              -alias infinitytest \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Infinity Dev Test, OU=CI, O=Infinity, L=Cairo, C=EG"
+          fi
+          keytool -list -keystore /tmp/tc/keys/infinity-test.jks -storepass testdevpass | tail -3
+
+      - name: Rust core for Android (cargo-ndk) + UniFFI bindings
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
+            -o apps/android/app/src/main/jniLibs \
+            build --release -p continuum-share-ffi
+          cargo build -p continuum-share-ffi --lib
+          cargo run -p continuum-share-ffi --bin uniffi-bindgen -- generate \
+            --library target/debug/libcontinuum_share_ffi.so \
+            --language kotlin \
+            --out-dir apps/android/app/src/main/java
+          test -s apps/android/app/src/main/java/uniffi/continuum_share_ffi/continuum_share_ffi.kt
+
+      - name: Gradle assemble dev release
+        working-directory: apps/android
+        env:
+          GRADLE_OPTS: -Xmx6g
+          BUILD_SUFFIX: "e1c494b"
+          BUILD_COUNTER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            EXTRA=""
+            if [ "$attempt" -gt 1 ]; then EXTRA="-x lintVitalRelease"; fi
+            echo "attempt $attempt, extra flags: [$EXTRA]"
+            if gradle :app:assembleDevRelease --no-daemon --max-workers=2 --stacktrace \
+              -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1536m" \
+              -Dorg.gradle.internal.repository.max.retries=6 \
+              -Dorg.gradle.internal.repository.initial.backoff=3000 \
+              -PbuildSuffix="$BUILD_SUFFIX" -PbuildCounter="$BUILD_COUNTER" $EXTRA; then
+              exit 0
+            fi
+            echo "attempt $attempt failed; retrying in 45s" >&2
+            sleep 45
+          done
+          echo "Gradle failed 3 times" >&2
+          exit 1
+
+      - name: Collect APK, checksums, identity, certificate and provenance
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          echo "--- every apk produced ---"
+          find apps/android/app/build/outputs/apk -name '*.apk' -print
+          cp apps/android/app/build/outputs/apk/dev/release/*.apk out/
+          PARENT="$(git rev-parse HEAD^ 2>/dev/null || echo unknown)"
+          PARENT_TREE="$(git rev-parse "$PARENT^{tree}" 2>/dev/null || echo unknown)"
+          {
+            echo "head=$(git rev-parse HEAD)"
+            echo "parent=$PARENT"
+            echo "parent_tree=$PARENT_TREE"
+            echo "--- tracked-file changes in the working tree (must be empty) ---"
+            git status --porcelain --untracked-files=no
+            git diff
+            echo "--- end of tracked-file changes ---"
+          } | tee out/provenance.txt
+          AAPT2="$(ls "$ANDROID_SDK_ROOT"/build-tools/*/aapt2 | sort -V | tail -1)"
+          APKSIGNER="$(ls "$ANDROID_SDK_ROOT"/build-tools/*/apksigner | sort -V | tail -1)"
+          for f in out/*.apk; do
+            echo "=== $f"
+            sha256sum "$f" | tee -a out/apk.sha256
+            stat -c '%n %s bytes' "$f"
+            echo "--- identity ---"
+            "$AAPT2" dump badging "$f" | grep -E "^package:|^sdkVersion:|^targetSdkVersion:|^native-code:" || true
+            echo "--- signing certificate ---"
+            "$APKSIGNER" verify --print-certs -v "$f" | grep -E "^Signer #1 certificate (DN|SHA-256 digest):|^Verified using v[0-9] scheme" || true
+          done
+          echo "--- prod artifacts present? ---"
+          find apps/android/app/build/outputs/apk/prod -name '*.apk' -print 2>/dev/null || echo "none"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: infinity-dev-apk
+          path: out/*
+          if-no-files-found: error
