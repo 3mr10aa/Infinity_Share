@@ -9,18 +9,25 @@ import android.os.Looper
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * إغلاق ذاتي بعد دقيقة سكون.
+ * إغلاق ذاتي بعد ٥ دقايق سكون.
  *
- * الشرطين لازم يتحققوا مع بعض:
- *  1) مفيش أي إرسال أو استقبال شغّال.
- *  2) التطبيق مش في المقدمة (مفيش شاشة ظاهرة).
+ * الاستقبال شغال في الخلفية افتراضيًا (شوف `Prefs.receiveBg`)، والخدمة بتفضل
+ * شغالة بعد ما المستخدم يطلع من التطبيق. اللي بيوقفها:
+ *  - المستخدم بنفسه: يشيل التطبيق من الريكوتس أو يوقفه بالقوة (النظام بيوقف
+ *    الخدمة، `stopWithTask`).
+ *  - أو المؤقت ده: ٥ دقايق من غير أي نشاط استقبال. وأول ما التطبيق يتفتح تاني
+ *    الخدمة بترجع لوحدها والمؤقت بيتصفّر — من غير أي حاجة من المستخدم.
  *
- * أول ما الاتنين يتحققوا، بنستنى دقيقة. أي نشاط جديد (نقل يبدأ، أو المستخدم يرجع
- * للتطبيق) بيصفّر العداد. مفيش wake locks ومفيش polling في الخلفية: مؤقت واحد
- * في الـmain thread، وفحص واحد بس وقت الإغلاق.
+ * معنى «نشاط»: نقل شغّال دلوقتي، أو جلسة WebDrop مفتوحة، أو ملف وصل مجلد
+ * الاستلام خلال الـ٥ دقايق اللي فاتوا. أي نقل جديد (إرسال أو استقبال) بيصفّر
+ * العداد من أوله.
+ *
+ * مفيش wake locks ومفيش polling: مؤقت واحد في الـmain thread، وفحص واحد بس
+ * وقت الإغلاق.
  */
 object IdleShutdown {
-    private const val IDLE_MS = 60_000L
+    /** مهلة السكون. ٥ دقايق — للبطارية، مش قاعدة استقبال. */
+    private const val IDLE_MS = 5 * 60_000L
 
     private val main = Handler(Looper.getMainLooper())
     private val active = AtomicInteger(0)   // عمليات إرسال/استقبال شغّالة
@@ -33,9 +40,11 @@ object IdleShutdown {
         armed = false
         val ctx = app
         if (ctx == null || active.get() != 0 || foreground != 0) return@Runnable
-        // الاستقبال في الخلفية أو Wi-Fi Direct مفتوح؟ مفيش إغلاق ذاتي — الخدمة والنود
-        // بيفضلوا شغالين (بنعيد التسليح كل دقيقة، وده فحص واحد رخيص مش polling).
-        if (Prefs.receiveBg(ctx) || WifiDirectLink.enabled(ctx)) { arm(); return@Runnable }
+        // Wi-Fi Direct مفتوح = فيه لينك P2P حيّ، وإيقاف الخدمة بيقطع النود اللي
+        // شايله في صمت. الاختيار ده صريح من المستخدم، فبيسيب الخدمة شغالة.
+        // (الاستقبال في الخلفية مش استثناء هنا بقى: هو الافتراضي، والمؤقت هو اللي
+        // بيحدد امتى نقفل.)
+        if (WifiDirectLink.enabled(ctx)) { arm(); return@Runnable }
         // فحص واحد وقت الإغلاق (مش polling): هل فيه استقبال جاري؟
         //  - جلسة WebDrop مفتوحة
         //  - أو ملف بيتكتب في مجلد الاستلام دلوقتي (استقبال LocalSend مالوش إشارة في النواة)
@@ -44,7 +53,9 @@ object IdleShutdown {
                 val n = NodeHolder.handle ?: return@runCatching false
                 val s = n.webdropStatusJson()
                 if (s.isNotBlank() && s != "null") return@runCatching true
-                val cutoff = System.currentTimeMillis() - 10_000L
+                // «نشاط استقبال في الـ٥ دقايق اللي فاتوا» — مش في آخر ١٠ ثواني بس:
+                // ملف وصل قبل دقيقتين معناه إن الجهاز كان بيستقبل في النافذة دي.
+                val cutoff = System.currentTimeMillis() - IDLE_MS
                 val dir = java.io.File(n.inboxPath())
                 dir.walkTopDown().take(200).any { it.isFile && it.lastModified() > cutoff }
             }.getOrDefault(false)

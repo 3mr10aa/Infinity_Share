@@ -47,8 +47,12 @@ object Prefs {
     fun acceptLocalSend(ctx: Context) = p(ctx).getBoolean("acceptLocalSend", false)
     fun setAcceptLocalSend(ctx: Context, v: Boolean) =
         p(ctx).edit().putBoolean("acceptLocalSend", v).apply()
-    /** الاستقبال في الخلفية — مقفول افتراضيًا: مفيش استقبال من غير ما المستخدم يفعّله. */
-    fun receiveBg(ctx: Context) = p(ctx).getBoolean("receiveBg", false)
+    /**
+     * الاستقبال في الخلفية — **مفتوح افتراضيًا**: الاستقبال شغال في الخلفية من غير
+     * ما المستخدم يفعّله، وبيقف لما يقفل التطبيق بنفسه أو بعد سكون طويل
+     * ([IdleShutdown]). المفتاح ده للتقييد مش للتفعيل.
+     */
+    fun receiveBg(ctx: Context) = p(ctx).getBoolean("receiveBg", true)
     fun setReceiveBg(ctx: Context, v: Boolean) =
         p(ctx).edit().putBoolean("receiveBg", v).apply()
     /** وقت انتهاء جلسة استقبال الويب (ثواني يونكس) — 0 = مفيش جلسة. */
