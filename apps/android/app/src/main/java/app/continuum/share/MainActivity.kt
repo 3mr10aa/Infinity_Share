@@ -1836,11 +1836,17 @@ fun DevicesTab(
                     Button(onClick = {
                         val c = String.format("%06d", Random.nextInt(0, 1000000))
                         myCode = c
-                        scope.launch { withContext(Dispatchers.IO) { node.setPairCode(c) } }
+                        // نود ميّت (فشل ربط، أو اتقفل) ما يوقّعش العملية: النداء
+                        // بيمر على FFI، وأي استثناء منه كان بيطلع للـmain thread.
+                        scope.launch {
+                            runCatching { withContext(Dispatchers.IO) { node.setPairCode(c) } }
+                        }
                     }) { Text(t("genCode")) }
                     if (code != null) OutlinedButton(onClick = {
                         myCode = null
-                        scope.launch { withContext(Dispatchers.IO) { node.setPairCode(null) } }
+                        scope.launch {
+                            runCatching { withContext(Dispatchers.IO) { node.setPairCode(null) } }
+                        }
                     }) { Text(t("stopCode")) }
                 }
             }
