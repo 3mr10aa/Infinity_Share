@@ -85,11 +85,34 @@ object NodeHolder {
             // مرة واحدة بدل ما التطبيق يقف على شاشة البداية للأبد — إلا لو
             // المستخدم اختار منفذ بنفسه، فاختياره ما بيتغيّرش من غير علمه.
             android.util.Log.e("NodeHolder", "core init failed on port $chosen", first)
-            if (chosen != null) throw first
-            open(ctx, dataDir, alias, inbox, 0)
+            if (chosen != null) {
+                // منفذ المستخدم بقى مشغول (أو ما بقاش ينفع): بننساه، وإلا كل فتحة
+                // للتطبيق هتفشل من غير ما حد يقدر يصلّحه من جوه التطبيق نفسه —
+                // الكاتب الوحيد للقيمة دي كان الإعدادات، والإعدادات عايزة نود شغال.
+                Prefs.setPort(ctx, null)
+                retryDefault(ctx, dataDir, alias, inbox)
+            } else {
+                open(ctx, dataDir, alias, inbox, 0)
+            }
         }
         handle = h
         return h
+    }
+
+    /**
+     * بعد نسيان منفذ المستخدم: المسار الافتراضي (النواة بتدوّر على منفذ حر)،
+     * وآخر حل منفذ عابر من النظام.
+     */
+    private fun retryDefault(
+        ctx: Context,
+        dataDir: File,
+        alias: String,
+        inbox: String,
+    ): NodeHandle = try {
+        open(ctx, dataDir, alias, inbox, null)
+    } catch (second: Throwable) {
+        android.util.Log.e("NodeHolder", "core init failed on the default port", second)
+        open(ctx, dataDir, alias, inbox, 0)
     }
 
     /** فتح النواة على منفذ محدّد (`null` = الافتراضي مع بحث النواة عن منفذ حر). */
