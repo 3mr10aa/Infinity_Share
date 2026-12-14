@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- اسم التطبيق للنكهة الأساسية. نكهة dev بتستبدله بـresValue في build.gradle.kts
+         عشان البنائين يبانوا مختلفين في الدروج والاسم. -->
+    <string name="app_name">Infinity</string>
+</resources>

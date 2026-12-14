@@ -7,6 +7,15 @@ val ksProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
+/* إصدار نسخة الاختبار: السوفِكس بييجي من CI بـ`-PbuildSuffix=<short sha>`.
+   مفيش قراءة لـgit هنا بالقصد: قراءة git وقت الإعداد بتفشل على أي وكيل بناء
+   مش عنده .git، وفشل الإعداد بيقفل كل بناء مش نسخة الاختبار بس.
+   مفيش سوفِكس = "local"، وده مقصود: بيقول بوضوح إن الـCI مابعتش الحاجة. */
+val baseVersionName = "0.4.1"
+val devSuffix: String = (findProperty("buildSuffix") as String?)?.trim()
+    ?.takeIf { it.isNotEmpty() } ?: "local"
+val devCounter: Int = (findProperty("buildCounter") as String?)?.toIntOrNull() ?: 0
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -23,7 +32,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 14
-        versionName = "0.4.1"
+        versionName = baseVersionName
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
     signingConfigs {
@@ -56,8 +65,9 @@ android {
             dimension = "edition"
             // نسخة تحقق جانبية: معرّف مختلف ومفتاح اختبار مختلف، مش بتلمس 0.3.1
             applicationId = "app.continuum.share.dev"
-            versionCode = 105
-            versionName = "0.3.2-dev"
+            // رقم الإصدار بيتزوّد مع كل بناء من CI، والاسم من الإصدار الحقيقي + السوفِكس
+            versionCode = 1000 + devCounter
+            versionName = "$baseVersionName-dev.$devSuffix"
             signingConfig = signingConfigs.getByName("dev")
             resValue("string", "app_name", "Infinity Dev")
         }
