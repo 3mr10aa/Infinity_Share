@@ -64,6 +64,13 @@ object QuickShareMdns {
     /** كل ما الـIP أو المنفذ يتغيّر، بنعيد التسجيل في التكة اللي بعدها. */
     private const val REFRESH_MS = 20_000L
 
+    /**
+     * أول إعادة محاولة بعد فشل تسجيل، بالمللي ثانية. الفشل الأول بيحصل غالبًا
+     * عشان NsdManager لسه بيفتح، والثانية اللي بعده هي اللي بتفرق — استنّى
+     * التكة (٢٠ ثانية) كان بيخلّي الجهاز مختفي طول الوقت ده.
+     */
+    private const val RETRY_MIN_MS = 300L
+
     private val main = Handler(Looper.getMainLooper())
 
     private var ctx: Context? = null
@@ -82,6 +89,11 @@ object QuickShareMdns {
     @Volatile
     private var live: String? = null
     private var listener: NsdManager.RegistrationListener? = null
+
+    /** تأخير إعادة المحاولة الحالي — بيتضاعف مع كل فشل لحد التكة. */
+    private var retryDelayMs = RETRY_MIN_MS
+
+    private val retry = Runnable { if (running) step() }
 
     // ---------------------------------------------------------------- الإعداد
 
@@ -144,6 +156,7 @@ object QuickShareMdns {
         running = false
         foreground = false
         main.removeCallbacks(tick)
+        main.removeCallbacks(retry)
         desired = null
         unregister()
         note = ""
@@ -238,6 +251,8 @@ object QuickShareMdns {
             override fun onServiceRegistered(info: NsdServiceInfo) {
                 inFlight = false
                 live = target
+                retryDelayMs = RETRY_MIN_MS
+                main.removeCallbacks(retry)
                 // لو الوجهة اتغيّرت (أو الـtoggle اتقفل) وإحنا بنسجل، بنصحّح بعد كده
                 if (desired == target) note = "mdnsOn" else main.post { step() }
             }
@@ -246,7 +261,13 @@ object QuickShareMdns {
                 inFlight = false
                 live = null
                 listener = null
-                if (running) note = "mdnsFailed"
+                if (running) {
+                    note = "mdnsFailed"
+                    // إعادة محاولة فورية بدل استنّاء التكة. التأخير بيتضاعف لو
+                    // الفشل اتكرر (٣٠٠ms ← ٦٠٠ ← … ← ٢٠ ثانية) عشان ما نلفّش
+                    // على الفاضي لو NsdManager رافض على طول.
+                    scheduleRetry()
+                }
             }
 
             override fun onServiceUnregistered(info: NsdServiceInfo) {
@@ -271,6 +292,13 @@ object QuickShareMdns {
                 listener = null
                 note = "mdnsFailed"
             }
+    }
+
+    /** بترتّب محاولة تسجيل قريبة، وبتباعد المحاولات لو الفشل مستمر. */
+    private fun scheduleRetry() {
+        main.removeCallbacks(retry)
+        main.postDelayed(retry, retryDelayMs)
+        retryDelayMs = (retryDelayMs * 2).coerceAtMost(REFRESH_MS)
     }
 
     private fun unregister() {

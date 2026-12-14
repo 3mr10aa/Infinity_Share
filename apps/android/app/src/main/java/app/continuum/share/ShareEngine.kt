@@ -55,17 +55,12 @@ object ShareEngine {
     /** كل قد إيه بنعيد الفحص. صغير عن قصد: المنفذ بيظهر بعد فتح السوكيت مش فورًا. */
     private const val TICK_MS = 1_500L
 
-    private const val PREF_KEY = "bleQuickShare"
-
-    private fun prefs(context: Context) =
-        context.getSharedPreferences("infinity", Context.MODE_PRIVATE)
-
     /** المفتاح لوحده. مفيش نافذة زمنية هنا: المفتاح مفتوح = إحنا ظاهرين. */
-    fun enabled(context: Context) = prefs(context).getBoolean(PREF_KEY, false)
+    fun enabled(context: Context) = QuickSharePrefs.keyOn(context)
 
     fun setEnabled(context: Context, value: Boolean) {
-        prefs(context).edit().putBoolean(PREF_KEY, value).apply()
-        // الخدمة والـboot provider بيقروا نفس المفتاح من تفضيلاتهم، فبنزامنهم.
+        // مفيش تزامن بين مفتاحين: QuickSharePrefs بيكتب نفس المفتاح الواحد
+        // اللي الخدمة والـboot provider بيقروا منه، فمفيش حالة تتناقض.
         runCatching { QuickSharePrefs.setKeyOn(context, value) }
         if (value) {
             if (running) reconcile() else start(context)

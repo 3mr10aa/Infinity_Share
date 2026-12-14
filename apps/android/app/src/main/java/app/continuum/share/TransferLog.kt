@@ -87,7 +87,11 @@ object TransferLog {
      */
     fun syncInbox(ctx: Context, dir: File) {
         val fresh = runCatching {
-            dir.listFiles()?.filter { it.isFile && it.lastModified() > System.currentTimeMillis() - 600_000 }
+            // الملفات المخفية = .part لسه بيتكتب. ما تظهرش في السجل كإنها وصلت.
+            dir.listFiles()?.filter {
+                it.isFile && !it.name.startsWith(".") &&
+                    it.lastModified() > System.currentTimeMillis() - 600_000
+            }
                 ?: emptyList()
         }.getOrDefault(emptyList())
         if (fresh.isEmpty()) return

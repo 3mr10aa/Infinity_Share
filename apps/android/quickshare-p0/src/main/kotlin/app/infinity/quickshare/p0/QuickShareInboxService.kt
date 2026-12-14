@@ -134,7 +134,6 @@ public class QuickShareInboxService : Service() {
         boundPort = bound
         Log.i(TAG, "Quick Share receiver listening on port $bound")
         watchConnections(receiver)
-        watchReceiveWindow()
     }
 
     private fun watchConnections(receiver: TcpReceiverServer) {
@@ -175,25 +174,6 @@ public class QuickShareInboxService : Service() {
             }
         }
     }
-
-    /**
-     * النافذة الزمنية بقت للمعلومة بس.
-     *
-     * كانت بتقفل المفتاح وتوقف الخدمة بعد [QuickSharePrefs.RECEIVE_WINDOW_MINUTES]
-     * دقيقة، فالإعلان بيفضل موجود والمستقبل واقف — نفس عَرَض «بيبان وما بيردّش».
-     * دلوقتي المفتاح هو الوحيد اللي بيقفل، والخدمة بتفضل شغالة طول ما هو مفتوح.
-     */
-    private fun watchReceiveWindow() {
-        scope.launch {
-            delay(QuickSharePrefs.RECEIVE_WINDOW_MINUTES * 60_000L)
-            Log.i(
-                TAG,
-                "نافذة الاستقبال (${QuickSharePrefs.RECEIVE_WINDOW_MINUTES} دقيقة) خلصت — " +
-                    "الخدمة بتفضل شغالة لأن المفتاح لسه مفتوح",
-            )
-        }
-    }
-
 
     public companion object {
         private const val TAG = "QuickShareP0"

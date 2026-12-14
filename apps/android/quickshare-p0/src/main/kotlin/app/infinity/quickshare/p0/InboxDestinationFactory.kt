@@ -48,14 +48,15 @@ public class InboxDestinationFactory(
         // بين اختيار الاسم والـrename — يعني نفس الحذف اللي بنمنعه، بس مستتر.
         val reserved = runCatching { reserveTarget(entry.name) }.getOrNull()
         if (reserved == null) {
-            runCatching { entry.part.delete() }
+            // بنسيب الـ.part زي ما هو بدل ما نمسحه: الفشل هنا مش خطأ في الملف
+            // نفسه، ومحتاجينه عشان يتشخّص. اسمه مخفي ومفيش sync بيلتقطه.
             return false
         }
         val renamed = runCatching { entry.part.renameTo(reserved) }.getOrDefault(false)
         if (!renamed) {
-            // البلاسهولدر ده بتاعنا إحنا — مسحه مش مسح لملف مستخدم.
+            // البلاسهولدر ده بتاعنا إحنا — مسحه مش مسح لملف مستخدم. الـ.part
+            // بيفضل في مكانه (بايتات النقل كاملة) لحد ما يتشخّص.
             runCatching { reserved.delete() }
-            runCatching { entry.part.delete() }
         }
         return renamed
     }

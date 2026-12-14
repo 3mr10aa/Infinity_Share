@@ -241,10 +241,19 @@ internal class InboundConnectionDriver(
         // Step 3: send unencrypted ConnectionResponse{ACCEPT}.
         framedTransport.sendFrame(OfflineFrames.connectionResponse(safeToDisconnectVersion).toByteArray())
 
-        // Step 4: read peer's unencrypted ConnectionResponse.
-        val peerResponse = readOfflineFrameUnencrypted(framedTransport)
-        check(peerResponse.isConnectionResponse()) {
-            "Expected ConnectionResponse, got ${peerResponse.v1.type}"
+        // Step 4: bounded wait for the peer's unencrypted ConnectionResponse.
+        //
+        // The plain read here blocked forever when the peer never sends one,
+        // which happens with non-GMS senders and is not required by the
+        // protocol. "No frame within the wait" is now a normal outcome and the
+        // lifecycle continues; a frame that DID arrive and is not a
+        // ConnectionResponse is a real failure.
+        val peerResponse = awaitUnencryptedConnectionResponse(framedTransport)
+        if (peerResponse != null && !peerResponse.isConnectionResponse()) {
+            val reason = "Expected ConnectionResponse, got ${peerResponse.v1.type}"
+            logger("handshake: $reason")
+            mutableState.value = InboundConnectionState.Failed(reason)
+            return InboundResult.Failed(reason)
         }
 
         // Step 5: derive D2DSessionKeys (role = SERVER, since the
@@ -650,6 +659,23 @@ internal class InboundConnectionDriver(
     }
 
     /**
+     * Bounded wait for one unencrypted frame before the SecureChannel takes
+     * over. Returns null when nothing arrived within
+     * [RESPONSE_PROBE_ATTEMPTS] x [RESPONSE_PROBE_DELAY_MILLIS] — that is not
+     * an error, it just means the peer sent no ConnectionResponse.
+     */
+    private suspend fun awaitUnencryptedConnectionResponse(
+        transport: FramedConnection,
+    ): OfflineFrame? {
+        repeat(RESPONSE_PROBE_ATTEMPTS) {
+            val available = runCatching { transport.hasBufferedInput() }.getOrDefault(false)
+            if (available) return readOfflineFrameUnencrypted(transport)
+            delay(RESPONSE_PROBE_DELAY_MILLIS)
+        }
+        return null
+    }
+
+    /**
      * Tear down all owned resources. Safe to call multiple times; each
      * closeable swallows its own IOException so a single failing close
      * cannot leak the others. Closes in dependency order (SecureChannel,
@@ -974,7 +1000,28 @@ internal class InboundConnectionDriver(
         // to the caller as a Failed terminal, not as a "successful"
         // received-item that secretly never made it past the pending
         // bucket.
-        runCatching { factory.commit(event.payloadId) }
+        // The commit result used to be swallowed: the file was recorded as
+        // received even when the rename/publish failed. Check it, and fail the
+        // transfer instead — the .part stays in the inbox for diagnosis (it is
+        // a dot-file, so nothing lists or copies it).
+        val committed =
+            try {
+                factory.commit(event.payloadId)
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (@Suppress("TooGenericExceptionCaught") e: Throwable) {
+                val reason =
+                    "commit failed for ${event.header.fileName}: ${e.message ?: e::class.simpleName}"
+                logger("receive: $reason")
+                mutableState.value = InboundConnectionState.Failed(reason)
+                return InboundResult.Failed(reason)
+            }
+        if (!committed) {
+            val reason = "commit returned false for ${event.header.fileName}; kept the .part"
+            logger("receive: $reason")
+            mutableState.value = InboundConnectionState.Failed(reason)
+            return InboundResult.Failed(reason)
+        }
         received +=
             ReceivedItem.File(
                 payloadId = event.payloadId,
@@ -1259,6 +1306,14 @@ internal class InboundConnectionDriver(
 
     private companion object {
         private const val INITIAL_FRAME_PROBE_ATTEMPTS = 20
+
+        /**
+         * ConnectionResponse wait: 75 x 20 ms = 1.5 s. Generous enough for a
+         * stock sender that does reply, short enough that a sender that never
+         * replies cannot pin the receiver.
+         */
+        private const val RESPONSE_PROBE_ATTEMPTS = 75
+        private const val RESPONSE_PROBE_DELAY_MILLIS = 20L
         private const val INITIAL_FRAME_PROBE_DELAY_MILLIS = 10L
         private const val MAX_LOGGED_INTRODUCTION_ITEMS = 5
         private const val POST_UPGRADE_SHARING_DELAY_MILLIS = 750L

@@ -12,6 +12,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Socket
+import java.net.SocketTimeoutException
 
 /**
  * Length-prefixed framing layer for the Quick Share TCP transport.
@@ -149,9 +150,16 @@ public class FramedConnection(
      */
     public suspend fun receiveFrame(): ByteArray =
         withContext(Dispatchers.IO) {
-            synchronized(readLock) {
-                val length = readFrameLength()
-                readExactly(length)
+            try {
+                synchronized(readLock) {
+                    val length = readFrameLength()
+                    readExactly(length)
+                }
+            } catch (timeout: SocketTimeoutException) {
+                // السوكيت عليه SO_TIMEOUT (بيتحدد في TcpReceiverServer: مهلة قصيرة
+                // للبروب ومهلة الجلسة بعد كده). قراءة ساكتة أطول من المهلة بترجع
+                // فشل واضح بدل ما تعلّق الكوروتين للأبد.
+                throw FrameReadTimeoutException(timeout)
             }
         }
 
@@ -303,3 +311,16 @@ public class OversizedFrameException(
         "Declared frame length $declaredLength is outside " +
             "1..${FramedConnection.SANE_FRAME_LENGTH - 1}",
     )
+
+/**
+ * Thrown by [FramedConnection.receiveFrame] when the socket's `SO_TIMEOUT`
+ * expired before a whole frame arrived.
+ *
+ * Extends [IOException] so every existing failure path treats it exactly like
+ * any other read failure (a `Failed` inbound result), while the distinct type
+ * keeps "the peer went silent" separate from "the peer closed" and
+ * "the peer sent garbage".
+ */
+public class FrameReadTimeoutException(
+    cause: Throwable,
+) : IOException("Timed out waiting for a frame from the peer", cause)

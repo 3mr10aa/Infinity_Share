@@ -63,11 +63,15 @@ object DeviceName {
 
     /**
      * الاسم المعتمد: الجديد زي ما هو، والقديم (`Infinity 4K7`) بيتحوّل للجديد بنفس
-     * التركيبة، وأي اسم كتبه المستخدم بنفسه بيفضل زي ما هو.
+     * التركيبة، وأي اسم كتبه المستخدم بنفسه بيفضل زي ما هو — بما فيها «Infinity».
+     *
+     * «Infinity» كان بيتستبدل باسم عشوائي لأن الكود كان بيعتبره «اسم افتراضي مش
+     * حقيقي». لو المستخدم اختاره بنفسه ده اختياره، وبنحترمه زي أي اسم تاني؛
+     * الاسم العشوائي بيتولّد بس لما يكون الحقل فاضي فعلًا.
      */
     private fun normalize(name: String?): String? {
         val value = name?.trim().orEmpty()
-        if (value.isEmpty() || value == "Infinity") return null
+        if (value.isEmpty()) return null
         LEGACY.find(value)?.let { return label(it.groupValues[1]) }
         return value
     }

@@ -15,6 +15,10 @@ public class QuickShareStopReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action != ACTION_STOP) return
         Log.i(TAG, "إيقاف استقبال Quick Share من الإشعار")
+        // المفتاح واحد في المكان كله: QuickSharePrefs بيقرا ويكتب
+        // `infinity`/`bleQuickShare` — نفس المفتاح اللي ShareEngine بيقرا منه.
+        // قبل كده كان بيكتب مفتاح تاني، فالمحرك يفضل فاكر الاستقبال مفتوح
+        // ويعيد تشغيل الخدمة كل ١.٥ ثانية (حلقة إعادة تشغيل وإشعار).
         QuickSharePrefs.setEnabled(context, false)
         QuickShareInboxService.stop(context)
     }

@@ -34,6 +34,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicLong
 
@@ -399,6 +400,10 @@ public class TcpReceiverServer(
      */
     @Suppress("TooGenericExceptionCaught")
     private suspend fun runAcceptLoop(socket: ServerSocket) {
+        // مهلة على الـaccept نفسه: لو الليسنر اتكسر بصمت (FD خلصت، الشبكة
+        // اتهدت) النداء بيفضل واقف للأبد والخدمة معاه. المهلة بتخلّي الحلقة
+        // ترجع تسأل عن الحالة بدل ما تعلّق.
+        runCatching { socket.soTimeout = ACCEPT_POLL_MILLIS }
         while (!stopped && !socket.isClosed) {
             val client: Socket =
                 try {
@@ -408,6 +413,11 @@ public class TcpReceiverServer(
                     // is not already closed and exit cleanly.
                     runCatching { socket.close() }
                     throw cancel
+                } catch (
+                    @Suppress("SwallowedException") timedOut: SocketTimeoutException,
+                ) {
+                    // مفيش اتصال جاي في المهلة: مش خطأ، بنلف ونسأل تاني.
+                    continue
                 } catch (
                     @Suppress("SwallowedException") closed: SocketException,
                 ) {
@@ -428,9 +438,15 @@ public class TcpReceiverServer(
             // NearDrop's choice and avoids Nagle-induced latency on the
             // small protocol frames that dominate the early handshake.
             // Failure to set it is non-fatal -- log-and-continue.
-            runCatching { client.tcpNoDelay = true }
+            // مهلة قصيرة للقراءة الأولى: قبل ما الاتصال ينتشر، بروب الـmultiplex
+            // بيقرأ أول إطار. مرسِل بيفتح سوكيت وما بيبعتش أي بايت كان بيخلّي
+            // الكوروتين واقف للأبد على السوكيت ده. بعد البروب بنرفعها لمهلة الجلسة.
+            runCatching {
+                client.tcpNoDelay = true
+                client.soTimeout = PROBE_READ_TIMEOUT_MILLIS
+            }
 
-            acceptConnectedTransport(client.asConnectedTransport())
+            acceptConnectedTransport(client.asConnectedTransport(), client)
         }
     }
 
@@ -441,12 +457,15 @@ public class TcpReceiverServer(
      * Ownership transfers to the server on success. If the server is already
      * stopping, the transport is closed immediately and ignored.
      */
-    public fun acceptConnectedTransport(transport: ConnectedTransport) {
+    public fun acceptConnectedTransport(
+        transport: ConnectedTransport,
+        socket: Socket? = null,
+    ) {
         if (stopped) {
             runCatching { transport.close() }
             return
         }
-        launchConnection(transport)
+        launchConnection(transport, socket)
     }
 
     /**
@@ -455,7 +474,7 @@ public class TcpReceiverServer(
      * runs under a per-connection [Mutex] (defense-in-depth against
      * accidental concurrent `run`).
      */
-    private fun launchConnection(transport: ConnectedTransport) {
+    private fun launchConnection(transport: ConnectedTransport, socket: Socket?) {
         val connectionId = connectionCounter.incrementAndGet()
         val mutex = Mutex()
         synchronized(connectionMutexesLock) {
@@ -481,6 +500,10 @@ public class TcpReceiverServer(
                     }
                     return@launch
                 }
+
+            // الاتصال بقى جاهز للنشر: من هنا لمهلة الجلسة الكاملة بدل مهلة
+            // البروب القصيرة. أي قراءة بتسكت أكتر من كده بترجع فشل بدل تعليق.
+            socket?.let { runCatching { it.soTimeout = SESSION_READ_TIMEOUT_MILLIS } }
 
             synchronized(connectionMutexesLock) {
                 activeTransports[connectionId] = acceptedTransport
@@ -554,6 +577,19 @@ public class TcpReceiverServer(
          * cushion so a brief flurry does not get refused at the kernel.
          */
         private const val ACCEPT_BACKLOG = 8
+
+        /** مهلة `accept()`: بعدها الحلقة بترجع تسأل عن الحالة بدل ما تعلّق. */
+        private const val ACCEPT_POLL_MILLIS = 5_000
+
+        /** مهلة أول إطار قبل ما الاتصال ينتشر (بروب الـmultiplex). */
+        private const val PROBE_READ_TIMEOUT_MILLIS = 10_000
+
+        /**
+         * مهلة القراءة طول الجلسة. أطول من مهلة موافقة المستخدم (٦٠ ثانية في
+         * `QuickShareInboxService`) عن قصد: المستخدم ممكن يفضل يفكر والمرسِل
+         * ساكت، وده مش تعليق.
+         */
+        private const val SESSION_READ_TIMEOUT_MILLIS = 120_000
 
         /**
          * Buffer size for [results]. Sized so the accept loop can keep

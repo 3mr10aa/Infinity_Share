@@ -121,7 +121,10 @@ object InboxSaver {
      * الأصل بيفضل في مجلد التطبيق، والبصمة بتتحفظ عشان مايتكررش النسخ.
      */
     fun sync(ctx: Context, inbox: File): Int {
-        val pending = inbox.listFiles()?.filter { it.isFile } ?: return 0
+        // ملفات الـ.part بتاعة Quick Share بتبدأ بنقطة (`.quickshare-…part`) وهي
+        // نص نقل لسه ما خلصش. نسخها لـDownloads/Infinity كان بيعمل ملفات ناقصة
+        // باسم مخفي، وكانت بتتحسب «اتستقبلت». الملفات المخفية مش شغلنا.
+        val pending = inbox.listFiles()?.filter { it.isFile && !it.name.startsWith(".") } ?: return 0
         val done = importedKeys(ctx).toMutableList()
         var copied = 0
         pending.forEach { file ->

@@ -6,74 +6,77 @@
 package app.infinity.quickshare.p0
 
 import android.content.Context
+import android.content.SharedPreferences
 
 /**
- * مفتاح تشغيل/إيقاف استقبال Quick Share (تجريبي).
+ * مفتاح تشغيل/إيقاف استقبال Quick Share — **مفتاح واحد في المكان كله**.
  *
- * المفتاح هو اللي بيقرر، مش الوقت: لما يتفتح بيفضل مفتوح لحد ما المستخدم يقفله.
- * [enabled] و[RECEIVE_WINDOW_MINUTES] فضلوا موجودين للتوافق، بس مفيش حاجة في
- * التطبيق بتقفل الاستقبال على الوقت — القرار في `ShareEngine` عند التطبيق.
+ * قبل كده كان فيه مفتاحين: `bleQuickShare` في تفضيلات `infinity` (اللي
+ * `ShareEngine` و`QuickShareBle` و`QuickShareMdns` بيقروا منه)، و
+ * `receive_enabled` في تفضيلات `quickshare_p0` (اللي الخدمة والـboot provider
+ * بيقروا منه). زرار «إيقاف» في الإشعار كان بيقفل التاني بس، فالمحرك يفضل فاكر
+ * إن الاستقبال مفتوح، يعيد تشغيل الخدمة كل ١.٥ ثانية، والخدمة تلاقي مفتاحها
+ * مقفول وتقف — حلقة إعادة تشغيل وإشعار بيتكرر.
+ *
+ * دلوقتي الحقيقة واحدة: `infinity` / `bleQuickShare`، وهو نفس المفتاح اللي
+ * المحرك بيقرا ويكتب منه. كل قارئ في الموديول ده بيمر على [keyOn]، وكل كاتب
+ * على [setKeyOn]. مفيش نافذة زمنية ومفيش انتهاء صلاحية: المفتاح بيفضل زي ما
+ * المستخدم سيبه، وده اللي بيقفل الاستقبال الوحيد.
  */
 public object QuickSharePrefs {
-    private const val PREFS_NAME = "quickshare_p0"
-    private const val KEY_ENABLED = "receive_enabled"
-    private const val KEY_EXPIRES_AT = "receive_expires_at_ms"
+    /** تفضيلات التطبيق — مصدر الحقيقة الوحيد للمفتاح. */
+    private const val APP_PREFS_NAME = "infinity"
+    private const val KEY_SWITCH = "bleQuickShare"
 
-    /** مدة تاريخية بقت للمعلومة بس — مفيش إقفال تلقائي بيحصل بعدها. */
-    public const val RECEIVE_WINDOW_MINUTES: Long = 15
+    /** تفضيلات قديمة: بتتقري مرة واحدة للترقية وبعدها بتتقفل. */
+    private const val LEGACY_PREFS_NAME = "quickshare_p0"
+    private const val KEY_LEGACY_ENABLED = "receive_enabled"
+    private const val KEY_LEGACY_EXPIRES_AT = "receive_expires_at_ms"
 
-    public fun enabled(context: Context): Boolean {
-        val prefs = prefs(context)
-        if (!prefs.getBoolean(KEY_ENABLED, false)) return false
-        val expiresAt = prefs.getLong(KEY_EXPIRES_AT, 0L)
-        if (expiresAt <= System.currentTimeMillis()) {
-            // النافذة خلصت: نقفل المفتاح بهدوء بدل ما نرجّع true.
-            disable(prefs)
-            return false
-        }
-        return true
+    /** المفتاح لوحده. مفيش أي اعتبار للوقت: مفتوح = إحنا بنستقبل. */
+    public fun keyOn(context: Context): Boolean {
+        val app = appPrefs(context)
+        migrateLegacyKey(context, app)
+        return app.getBoolean(KEY_SWITCH, false)
     }
 
+    public fun setKeyOn(context: Context, on: Boolean) {
+        appPrefs(context).edit().putBoolean(KEY_SWITCH, on).apply()
+        if (!on) clearLegacy(context)
+    }
+
+    /** اسم قديم لنفس الحاجة — بيوصل لنفس المفتاح الواحد. */
     public fun setEnabled(context: Context, enabled: Boolean) {
-        val prefs = prefs(context)
-        if (enabled) {
-            val expiresAt = System.currentTimeMillis() + RECEIVE_WINDOW_MINUTES * 60_000L
-            prefs.edit().putBoolean(KEY_ENABLED, true).putLong(KEY_EXPIRES_AT, expiresAt).apply()
-        } else {
-            disable(prefs)
-        }
-    }
-
-    /** الوقت الباقي في النافذة بالمللي ثانية (صفر لو المفتاح مقفول أو خلص). */
-    public fun remainingMillis(context: Context): Long {
-        if (!enabled(context)) return 0L
-        val expiresAt = prefs(context).getLong(KEY_EXPIRES_AT, 0L)
-        return (expiresAt - System.currentTimeMillis()).coerceAtLeast(0L)
+        setKeyOn(context, enabled)
     }
 
     /**
-     * المفتاح لوحده، من غير أي اعتبار للنافذة الزمنية.
-     *
-     * النافذة ([enabled]) كانت بتقفل كل حاجة بعد ١٥ دقيقة، والجهاز كان بيختفي
-     * من الشبكة والشاشة لسه بتقول «مفتوح». اللي بيقرر دلوقتي هو ShareEngine
-     * في التطبيق، والخدمة والـboot provider بيقروا المفتاح ده.
+     * ترقية مرة واحدة: لو المفتاح الجديد ما اتكتبش قبل كده والمفتاح القديم كان
+     * مفتوح، بننقل اختيار المستخدم بدل ما نسيبه يضيع في صمت. لو الجديد اتكتب
+     * (حتى لو false) مفيش أي تدخّل — الجديد هو الحقيقة.
      */
-    public fun keyOn(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_ENABLED, false)
+    private fun migrateLegacyKey(context: Context, app: SharedPreferences) {
+        if (app.contains(KEY_SWITCH)) return
+        val legacy = legacyPrefs(context)
+        if (legacy.getBoolean(KEY_LEGACY_ENABLED, false)) {
+            app.edit().putBoolean(KEY_SWITCH, true).apply()
+        }
+        clearLegacy(context)
+    }
 
-    /** بيكتب المفتاح من غير ما يفتح نافذة — النافذة بقت مش مستخدمة في القرار. */
-    public fun setKeyOn(context: Context, on: Boolean) {
-        val prefs = prefs(context)
-        if (on) {
-            prefs.edit().putBoolean(KEY_ENABLED, true).apply()
-        } else {
-            disable(prefs)
+    /** مسح المفتاح القديم ونافذته — النافذة دي بقت ميتة ومش بتقرر حاجة. */
+    private fun clearLegacy(context: Context) {
+        runCatching {
+            legacyPrefs(context).edit()
+                .putBoolean(KEY_LEGACY_ENABLED, false)
+                .putLong(KEY_LEGACY_EXPIRES_AT, 0L)
+                .apply()
         }
     }
 
-    private fun disable(prefs: android.content.SharedPreferences) {
-        prefs.edit().putBoolean(KEY_ENABLED, false).putLong(KEY_EXPIRES_AT, 0L).apply()
-    }
+    private fun appPrefs(context: Context): SharedPreferences =
+        context.getSharedPreferences(APP_PREFS_NAME, Context.MODE_PRIVATE)
 
-    private fun prefs(context: Context) = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private fun legacyPrefs(context: Context): SharedPreferences =
+        context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
 }
