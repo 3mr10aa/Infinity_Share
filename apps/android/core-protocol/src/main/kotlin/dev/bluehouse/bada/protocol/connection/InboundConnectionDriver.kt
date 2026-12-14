@@ -256,6 +256,26 @@ internal class InboundConnectionDriver(
             return InboundResult.Failed(reason)
         }
 
+        // Step 4b: late-drain. A peer that answers just after the bounded wait
+        // still leaves its (unencrypted) ConnectionResponse sitting in the
+        // socket buffer. Once the SecureChannel takes over, that frame is read
+        // as a SecureMessage and decryption fails — the stream desynchronises.
+        // The frame is the very next one on the wire, so draining exactly one
+        // buffered frame here is safe; anything that is not a
+        // ConnectionResponse is a malformed peer and fails loudly instead of
+        // silently corrupting the channel.
+        if (runCatching { framedTransport.hasBufferedInput() }.getOrDefault(false)) {
+            val lateFrame = runCatching { readOfflineFrameUnencrypted(framedTransport) }.getOrNull()
+            if (lateFrame == null || !lateFrame.isConnectionResponse()) {
+                val reason =
+                    "unexpected frame after the handshake instead of a late ConnectionResponse"
+                logger("handshake: $reason")
+                mutableState.value = InboundConnectionState.Failed(reason)
+                return InboundResult.Failed(reason)
+            }
+            logger("handshake: drained a late ConnectionResponse")
+        }
+
         // Step 5: derive D2DSessionKeys (role = SERVER, since the
         // receiver responds to UKEY2). This is the role-key swap point;
         // see InboundConnection's KDoc.

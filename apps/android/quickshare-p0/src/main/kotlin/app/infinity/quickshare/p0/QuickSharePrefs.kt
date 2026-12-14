@@ -57,10 +57,12 @@ public object QuickSharePrefs {
      */
     private fun migrateLegacyKey(context: Context, app: SharedPreferences) {
         if (app.contains(KEY_SWITCH)) return
-        val legacy = legacyPrefs(context)
-        if (legacy.getBoolean(KEY_LEGACY_ENABLED, false)) {
-            app.edit().putBoolean(KEY_SWITCH, true).apply()
-        }
+        val legacy = legacyPrefs(context).getBoolean(KEY_LEGACY_ENABLED, false)
+        // بنكتب القيمة اللي اتقررت مرة واحدة — حتى لو false. الكتابة نفسها هي اللي
+        // بتخلّي الترقية تخلص: بعدها `contains` بيرجع true والمفتاح القديم ما
+        // بيتقراش تاني، مهما كان اللي فيه. من غير الكتابة دي كان كل نداء قراءة
+        // بيعيد الترقية من الأول.
+        app.edit().putBoolean(KEY_SWITCH, legacy).apply()
         clearLegacy(context)
     }
 
