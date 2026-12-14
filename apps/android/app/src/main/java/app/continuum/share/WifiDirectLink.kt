@@ -11,6 +11,8 @@ import android.net.wifi.WpsInfo
 import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pDevice
 import android.net.wifi.p2p.WifiP2pManager
+import android.net.wifi.p2p.nsd.WifiP2pDnsSdServiceInfo
+import android.net.wifi.p2p.nsd.WifiP2pDnsSdServiceRequest
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -28,6 +30,21 @@ import uniffi.continuum_share_ffi.NodeHandle
 data class P2pPeer(val address: String, val name: String, val available: Boolean) {
     val candidate: Boolean get() = DeviceName.isValid(name)
 }
+
+/**
+ * خدمة Wi-Fi Direct اتعلنت بـDNS-SD — يعني **بالاسم مش بالعنوان**.
+ *
+ * [instanceName] هو اللي بنطابق عليه (هو نفسه اللي بيتحط في الـQR على شاشة
+ * الاستقبال)، و[address] هو عنوان الجهاز اللي أعلن، وبنستخدمه للاتصال كـclient.
+ * [alias] بييجي من سجل TXT اللي الجهاز التاني كتبه بنفسه — **مش** اسم الجهاز
+ * اللي أندرويد بيعلنه (ده اسم الموبايل في النظام، ومطابقته بتقفل الباب على أي
+ * حد ما غيّرش اسم موبايله).
+ */
+data class P2pService(
+    val instanceName: String,
+    val address: String,
+    val alias: String,
+)
 
 /**
  * مسار أوفلاين بـWi-Fi Direct (P2P): الجهازين يلاقوا بعض من غير راوتر ومن غير إنترنت.
@@ -82,12 +99,41 @@ object WifiDirectLink {
     var groupOwnerAddress by mutableStateOf<String?>(null)
         private set
 
+    /**
+     * عنوان P2P بتاعنا (المعرّف العشوائي لإنترفيس Wi-Fi Direct).
+     *
+     * ثابت طول ما الإنترفيس عايش، وبيتغيّر بعد ريستارت أو قفل/فتح الواي فاي — فمينفعش
+     * يتحفظ ويتعتمد عليه. ده اللي شاشة الاستقبال بتحطه في الـQR كـ«تلميح»،
+     * واللي بيفضل شغّال لو العنوان اتغيّر هو اسم الخدمة ([serviceInstanceName]).
+     */
+    var selfAddress by mutableStateOf<String?>(null)
+        private set
+
+    /** خدمات Wi-Fi Direct اللي شفناها بالإعلان — كلها، من غير فلترة أسماء. */
+    var services by mutableStateOf<List<P2pService>>(emptyList())
+        private set
+
     /** أقصى مدة انتظار للربط قبل ما نقول فشل — أقل من مهلة المستخدم في الإرسال. */
     private const val LINK_TIMEOUT_MS = 25_000L
 
     /** العنوان اللي بنتصل بيه دلوقتي (قفل زرار الاتصال)، أو null. */
     var busyAddress by mutableStateOf<String?>(null)
         private set
+
+    /** نوع خدمتنا على DNS-SD فوق Wi-Fi Direct — الشكل اللي أندرويد بيطلبه: `_name._tcp`. */
+    const val SERVICE_TYPE = "_infinity._tcp"
+
+    /** قد إيه بنستنى الخدمة تظهر في المسح قبل ما نقول إنها مش موجودة. */
+    private const val SERVICE_WAIT_MS = 8_000L
+
+    /** الاسم اللي شاشة الاستقبال طلبته (بيفضل محفوظ عشان يتسجّل تاني بعد الرجوع). */
+    private var advertiseAlias: String? = null
+    private var serviceRequestAdded = false
+    private var localServiceAdded = false
+    /** مين مستني خدمة معيّنة تظهر، والمهلة. */
+    private var serviceWanted: String? = null
+    private var serviceWaiter: ((String?) -> Unit)? = null
+    private var serviceDeadline = 0L
 
     private const val TICK_MS = 6_000L
     private const val POLL_MS = 1_200L
@@ -222,6 +268,8 @@ object WifiDirectLink {
             addAction(WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION)
             addAction(WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION)
             addAction(WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION)
+            // عنواننا إحنا — أول مرة بنعرفه من هنا (كان ناقص تمامًا قبل كده).
+            addAction(WifiP2pManager.WIFI_P2P_THIS_DEVICE_CHANGED_ACTION)
         }
         val rec = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -252,6 +300,9 @@ object WifiDirectLink {
         running = true
         note = "wdSearching"
         discover()
+        requestSelf()
+        discoverServices()
+        applyAdvertise()
         main.postDelayed(tick, TICK_MS)
     }
 
@@ -282,6 +333,10 @@ object WifiDirectLink {
         groupFormed = false
         isGroupOwner = false
         groupOwnerAddress = null
+        // الإعلان عن خدمتنا بيقف مع الخروج من المقدمة (الـQR مش معروض أصلًا)،
+        // والقايمة اللي شفناها بتفضل زي قايمة الأجهزة: المستخدم ممكن يكون لسه
+        // مختار جهاز وفتح منتقي الملفات.
+        dropServices()
         channel = null
         manager = null
         ctx = null
@@ -298,6 +353,7 @@ object WifiDirectLink {
             try {
                 discover()
                 onPeers()
+                discoverServices()
                 main.postDelayed(this, TICK_MS)
             } catch (t: Throwable) {
                 fail("tick", t)
@@ -326,6 +382,7 @@ object WifiDirectLink {
             }
             WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> onPeers()
             WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> onConnection()
+            WifiP2pManager.WIFI_P2P_THIS_DEVICE_CHANGED_ACTION -> onSelf(intent)
         }
     }
 
@@ -389,6 +446,301 @@ object WifiDirectLink {
         }
     }
 
+
+    // ------------------------------------------- عنواننا + خدمتنا على DNS-SD
+
+    /**
+     * اسم نسخة خدمتنا: قصير، ثابت للجهاز، ومن غير أي حاجة سرية.
+     * ده اللي شاشة الاستقبال بتحطه في الـQR، واللي الباعت بيدوّر بيه — عشان
+     * العنوان بيتغيّر والاسم لأ.
+     */
+    fun serviceInstanceName(context: Context): String = try {
+        val seed = android.provider.Settings.Secure.getString(
+            context.contentResolver,
+            android.provider.Settings.Secure.ANDROID_ID,
+        ).orEmpty() + "|" + context.packageName
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(seed.toByteArray())
+        "infinity-" + digest.take(4).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    } catch (t: Throwable) {
+        "infinity-" + (Build.MODEL ?: "device")
+            .filter { it.isLetterOrDigit() }
+            .take(8)
+            .lowercase()
+            .ifBlank { "device" }
+    }
+
+    /**
+     * **جانب الاستقبال بس.** بيعرض خدمتنا على DNS-SD باسم النسخة اللي في الـQR،
+     * فاللي بيبعت بيلاقينا بالاسم مش بعنوان بيتغيّر بعد كل ريستارت.
+     *
+     * الدالة دي **مابتدوّرش ومابتوصلش بأي جهاز** — الاستقبال بيعرض نفسه وبس،
+     * واللي بيبدأ الاتصال دايمًا هو الباعت. الطلب بيتحفظ، فلو الشاشة خرجت من
+     * المقدمة ورجعت الإعلان بيرجع لوحده.
+     */
+    fun advertise(context: Context, alias: String) {
+        advertiseAlias = alias
+        try {
+            applyAdvertise()
+        } catch (t: Throwable) {
+            fail("advertise", t)
+        }
+    }
+
+    /** يقفل الإعلان (شاشة الاستقبال اتقفلت أو المستخدم قفل الاستقبال). */
+    fun stopAdvertise() {
+        advertiseAlias = null
+        val mgr = manager
+        val ch = channel
+        if (mgr != null && ch != null && localServiceAdded) {
+            runCatching { mgr.removeLocalService(ch, null) }
+        }
+        localServiceAdded = false
+    }
+
+    private fun applyAdvertise() {
+        val alias = advertiseAlias ?: return
+        val mgr = manager ?: return
+        val ch = channel ?: return
+        val c = ctx ?: return
+        if (!running || localServiceAdded) return
+        ensureServiceRequest(mgr, ch)
+        val txt = mapOf(
+            "alias" to alias.take(40),
+            "v" to "1",
+        )
+        // الكود السداسي **مش** بيتحط هنا: اللي بيعلن نفسه على الرابط مش المفروض
+        // يقول الكود بتاعه لأي حد شايفه — الكود في الـQR بس.
+        val info = WifiP2pDnsSdServiceInfo.newInstance(serviceInstanceName(c), SERVICE_TYPE, txt)
+        mgr.addLocalService(ch, info, object : WifiP2pManager.ActionListener {
+            override fun onSuccess() {
+                try {
+                    if (running) localServiceAdded = true
+                } catch (t: Throwable) {
+                    fail("addLocalService.onSuccess", t)
+                }
+            }
+
+            override fun onFailure(reason: Int) {
+                try {
+                    if (!running) return
+                    // BUSY = الراديو مشغول، وده بيحصل في الاستخدام العادي: مش خطأ.
+                    if (reason != WifiP2pManager.BUSY) {
+                        lastError = "addLocalService: reason $reason"
+                    }
+                } catch (t: Throwable) {
+                    fail("addLocalService.onFailure", t)
+                }
+            }
+        })
+    }
+
+    /**
+     * طلب خدمة واحد على مستوى النوع كله، مرة واحدة: أندرويد بيرفض
+     * `addLocalService` و`discoverServices` من غير طلب مسجّل.
+     */
+    private fun ensureServiceRequest(mgr: WifiP2pManager, ch: WifiP2pManager.Channel) {
+        if (serviceRequestAdded) return
+        mgr.addServiceRequest(
+            ch,
+            WifiP2pDnsSdServiceRequest.newInstance(SERVICE_TYPE),
+            object : WifiP2pManager.ActionListener {
+                override fun onSuccess() {
+                    try {
+                        serviceRequestAdded = true
+                    } catch (t: Throwable) {
+                        fail("addServiceRequest.onSuccess", t)
+                    }
+                }
+
+                override fun onFailure(reason: Int) {
+                    try {
+                        if (running && reason != WifiP2pManager.BUSY) {
+                            lastError = "addServiceRequest: reason $reason"
+                        }
+                    } catch (t: Throwable) {
+                        fail("addServiceRequest.onFailure", t)
+                    }
+                }
+            },
+        )
+    }
+
+    /** **جانب الإرسال بس.** بيدوّر على خدمتنا على الرابط وبيحدّث [services]. */
+    private fun discoverServices() {
+        val mgr = manager ?: return
+        val ch = channel ?: return
+        if (!running) return
+        ensureServiceRequest(mgr, ch)
+        mgr.setDnsSdResponseListeners(ch, serviceFound, serviceTxt)
+        mgr.discoverServices(ch, object : WifiP2pManager.ActionListener {
+            override fun onSuccess() {}
+
+            override fun onFailure(reason: Int) {
+                try {
+                    if (running && reason != WifiP2pManager.BUSY) {
+                        lastError = "discoverServices: reason $reason"
+                    }
+                } catch (t: Throwable) {
+                    fail("discoverServices.onFailure", t)
+                }
+            }
+        })
+    }
+
+    /** خدمة ظهرت: الاسم + الجهاز اللي أعلنها. مفيش أي مطابقة على اسم الجهاز. */
+    private val serviceFound = object : WifiP2pManager.DnsSdServiceResponseListener {
+        override fun onDnsSdServiceAvailable(
+            instanceName: String?,
+            registrationType: String?,
+            srcDevice: WifiP2pDevice?,
+        ) {
+            try {
+                if (!running) return
+                val name = instanceName?.trim().orEmpty()
+                val address = srcDevice?.deviceAddress?.trim().orEmpty()
+                if (name.isBlank() || address.isBlank()) return
+                val known = services.firstOrNull { it.instanceName == name && it.address == address }
+                if (known == null) {
+                    services = services + P2pService(name, address, "")
+                }
+            } catch (t: Throwable) {
+                fail("dnsSdService", t)
+            }
+        }
+    }
+
+    /** سجل TXT: منه بناخد اسم صاحب الجهاز زي ما هو كتبه بنفسه (مش اسم الموبايل). */
+    private val serviceTxt = object : WifiP2pManager.DnsSdTxtRecordListener {
+        override fun onDnsSdTxtRecordAvailable(
+            fullDomainName: String?,
+            txtRecordMap: Map<String, String>?,
+            srcDevice: WifiP2pDevice?,
+        ) {
+            try {
+                if (!running) return
+                val name = fullDomainName?.substringBefore('.')?.trim().orEmpty()
+                val alias = txtRecordMap?.get("alias")?.trim().orEmpty()
+                if (name.isBlank() || alias.isBlank()) return
+                services = services.map { service ->
+                    if (service.instanceName == name) service.copy(alias = alias) else service
+                }
+            } catch (t: Throwable) {
+                fail("dnsSdTxt", t)
+            }
+        }
+    }
+
+    /**
+     * **جانب الإرسال بس.** بيدوّر على الخدمة بالاسم اللي جه في الـQR ويتصل
+     * بجهازها كـclient — بنفس مسار [connectAndAwait] بالحرف، مفيش مسار تاني.
+     *
+     * لو الخدمة لسه مش ظاهرة، بيطلب مسح ويسأل تاني لحد [SERVICE_WAIT_MS]، وبعدها
+     * بيرجّع `null` (نفس عقد [connectAndAwait]).
+     */
+    fun connectToService(instanceName: String, onResult: (String?) -> Unit) {
+        try {
+            val name = instanceName.trim()
+            if (name.isEmpty()) {
+                main.post { runCatching { onResult(null) } }
+                return
+            }
+            val found = services.firstOrNull { it.instanceName == name && it.address.isNotBlank() }
+            if (found != null) {
+                connectAndAwait(found.address, onResult)
+                return
+            }
+            serviceWanted = name
+            serviceWaiter = onResult
+            serviceDeadline = System.currentTimeMillis() + SERVICE_WAIT_MS
+            discoverServices()
+            main.removeCallbacks(servicePoll)
+            main.postDelayed(servicePoll, POLL_MS)
+        } catch (t: Throwable) {
+            fail("connectToService", t)
+            serviceWanted = null
+            serviceWaiter = null
+            main.post { runCatching { onResult(null) } }
+        }
+    }
+
+    private val servicePoll = object : Runnable {
+        override fun run() {
+            try {
+                val wanted = serviceWanted ?: return
+                val found = services.firstOrNull {
+                    it.instanceName == wanted && it.address.isNotBlank()
+                }
+                if (found != null) {
+                    serviceWanted = null
+                    val waiter = serviceWaiter
+                    serviceWaiter = null
+                    if (waiter != null) connectAndAwait(found.address, waiter) else connect(found.address)
+                    return
+                }
+                if (!running || System.currentTimeMillis() >= serviceDeadline) {
+                    serviceWanted = null
+                    val waiter = serviceWaiter
+                    serviceWaiter = null
+                    main.post { runCatching { waiter?.invoke(null) } }
+                    return
+                }
+                discoverServices()
+                main.postDelayed(this, POLL_MS)
+            } catch (t: Throwable) {
+                fail("servicePoll", t)
+            }
+        }
+    }
+
+    /** عنواننا إحنا: الإذاعة هي المصدر، والطلب الصريح (أندرويد ٢٩+) بيسرّعه. */
+    private fun requestSelf() {
+        val mgr = manager ?: return
+        val ch = channel ?: return
+        if (Build.VERSION.SDK_INT < 29) return
+        runCatching {
+            mgr.requestDeviceInfo(ch, object : WifiP2pManager.DeviceInfoListener {
+                override fun onDeviceInfoAvailable(wifiP2pDevice: WifiP2pDevice?) {
+                    try {
+                        val address = wifiP2pDevice?.deviceAddress?.trim().orEmpty()
+                        if (address.isNotBlank() && running) selfAddress = address
+                    } catch (t: Throwable) {
+                        fail("requestDeviceInfo", t)
+                    }
+                }
+            })
+        }
+    }
+
+    private fun onSelf(intent: Intent) {
+        try {
+            @Suppress("DEPRECATION")
+            val device = intent.getParcelableExtra<WifiP2pDevice>(
+                WifiP2pManager.EXTRA_WIFI_P2P_DEVICE,
+            )
+            val address = device?.deviceAddress?.trim().orEmpty()
+            if (address.isNotBlank()) selfAddress = address
+        } catch (t: Throwable) {
+            fail("onSelf", t)
+        }
+    }
+
+    /** الفك: الإعلان والطلبات بتتشال، وقايمة الخدمات اللي شفناها بتفضل. */
+    private fun dropServices() {
+        val mgr = manager
+        val ch = channel
+        if (mgr != null && ch != null) {
+            runCatching { if (localServiceAdded) mgr.removeLocalService(ch, null) }
+            runCatching { if (serviceRequestAdded) mgr.clearServiceRequests(ch, null) }
+            runCatching { mgr.setDnsSdResponseListeners(ch, null, null) }
+        }
+        localServiceAdded = false
+        serviceRequestAdded = false
+        main.removeCallbacks(servicePoll)
+        serviceWanted = null
+        serviceWaiter = null
+    }
+
     // ---------------------------------------------------------------- الاتصال
 
     /** المستخدم داس على جهاز: اتصال مباشر. مفيش أي اتصال تلقائي في أي حالة. */
@@ -398,6 +750,12 @@ object WifiDirectLink {
             val mgr = manager ?: return
             val ch = channel ?: return
             if (address.isBlank()) return
+            if (groupFormed && isGroupOwner) {
+                // إحنا الـowner: الاستقبال مابيبدأش اتصال أبدًا — اللي يدوس هو الطرف التاني.
+                note = "wdWaiting"
+                finishLink(null)
+                return
+            }
             val config = WifiP2pConfig().apply {
                 deviceAddress = address
                 wps.setup = WpsInfo.PBC
