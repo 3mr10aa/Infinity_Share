@@ -141,11 +141,16 @@ object Updater {
         }
     } catch (e: Exception) { null }
 
-    /** يفتح تثبيت الـAPK بعد التحقق من البصمة. بيرجع نص الخطأ أو null لو تمام. */
-    fun install(ctx: Context, apk: File): String? {
-        val fp = certSha256(ctx, apk) ?: return "مقدرتش أقرا توقيع الملف"
-        if (!fp.equals(PINNED_SHA256, ignoreCase = true))
-            return "توقيع الملف مختلف عن توقيع التطبيق — التثبيت مرفوض"
+    /** يفتح تثبيت الـAPK بعد التحقق من البصمة، وبيرجّع كود النتيجة. */
+    /**
+     * نتيجة التثبيت **كود** مش نص: الملف ده مابيعرفش لغة، والواجهة هي اللي بتترجم.
+     * قبل كده كان بيرجّع رسالة عربية مكتوبة هنا، وواحدة منها كانت `e.message` خام.
+     */
+    enum class Install { OK, BAD_CERT, BAD_SIGNATURE, NO_INSTALLER }
+
+    fun install(ctx: Context, apk: File): Install {
+        val fp = certSha256(ctx, apk) ?: return Install.BAD_CERT
+        if (!fp.equals(PINNED_SHA256, ignoreCase = true)) return Install.BAD_SIGNATURE
         return try {
             val uri = fileUri(ctx, apk)
             val i = Intent(Intent.ACTION_VIEW).apply {
@@ -153,8 +158,11 @@ object Updater {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             ctx.startActivity(i)
-            null
-        } catch (e: Exception) { e.message ?: "مقدرتش أفتح المثبّت" }
+            Install.OK
+        } catch (e: Exception) {
+            android.util.Log.w("Infinity", "install", e)
+            Install.NO_INSTALLER
+        }
     }
 }
 

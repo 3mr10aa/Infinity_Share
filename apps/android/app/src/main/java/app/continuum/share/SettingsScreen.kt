@@ -308,6 +308,14 @@ fun SettingsTab(
     val sideBuild = ctx.packageName.endsWith(".dev")
     val scope = rememberCoroutineScope()
 
+    /** رسالة التثبيت من الكود — مفيش نص استثناء بيوصل للشاشة. */
+    fun installMsg(r: Updater.Install): String = when (r) {
+        Updater.Install.OK -> t("updateReady")
+        Updater.Install.BAD_CERT -> withWhy(t("updFailed"), t("whyFile"))
+        Updater.Install.BAD_SIGNATURE -> withWhy(t("updFailed"), t("whySignature"))
+        Updater.Install.NO_INSTALLER -> withWhy(t("updFailed"), t("whyInstall"))
+    }
+
     var langMenu by remember { mutableStateOf(false) }
     var showDiag by remember { mutableStateOf(false) }
     var diag by remember { mutableStateOf("") }
@@ -364,7 +372,9 @@ fun SettingsTab(
             val f = UpdateState.file
             if (f != null && f.isFile) {
                 UpdateState.installPending = false
-                updMsg = runCatching { Updater.install(ctx, f) }.getOrNull() ?: t("updateReady")
+                updMsg = installMsg(
+                    runCatching { Updater.install(ctx, f) }.getOrDefault(Updater.Install.NO_INSTALLER)
+                )
                 return
             }
         }
@@ -382,7 +392,7 @@ fun SettingsTab(
                 }
                 Updater.Result.None -> updMsg = t("updNone")
                 Updater.Result.UpToDate -> updMsg = t("updCurrent")
-                is Updater.Result.Failed -> updMsg = t("updFailed")
+                is Updater.Result.Failed -> updMsg = withWhy(t("updFailed"), whyOfText(r.why, lang))
             }
             busy = false
         }
@@ -417,8 +427,9 @@ fun SettingsTab(
             UpdateState.installPending = false
             val f = UpdateState.file
             if (f != null && f.isFile) {
-                val err = runCatching { Updater.install(ctx, f) }.getOrNull()
-                if (err != null) updMsg = err
+                val r = runCatching { Updater.install(ctx, f) }
+                    .getOrDefault(Updater.Install.NO_INSTALLER)
+                if (r != Updater.Install.OK) updMsg = installMsg(r)
             }
         }
     }

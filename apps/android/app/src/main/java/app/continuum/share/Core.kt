@@ -306,6 +306,46 @@ fun fmtStamp(ts: Long, lang: String, pattern: String): String =
 /** عزل اتجاهي: الحجم والتاريخ بيتقروا شمال-يمين جوه سطر عربي، والأرقام ما بتتبدّلش. */
 fun ltrRun(s: String): String = "\u2068" + s + "\u2069"
 
+/**
+ * سبب قصير مترجم بدل نص الاستثناء الخام: اللي على الشاشة حاجة المستخدم يفهمها،
+ * والنص الخام بيمشي على اللوج بس — عشان أي بلاغ فشل يبقى قابل للتتبع من غير
+ * ما نطلب من المستخدم يعيد المشكلة.
+ */
+fun whyOf(t: Throwable?, lang: String): String {
+    if (t != null) android.util.Log.w("Infinity", "whyOf", t)
+    val key = when (t) {
+        null -> "failed"
+        is java.net.SocketTimeoutException -> "whyTimeout"
+        is java.net.UnknownHostException -> "whyNetwork"
+        is java.net.ConnectException -> "whyNetwork"
+        is java.net.SocketException -> "whyNetwork"
+        is java.io.FileNotFoundException -> "whyFile"
+        is java.io.IOException -> "whyFile"
+        is SecurityException -> "whyDenied"
+        else -> "failed"
+    }
+    return Strings.t(lang, key)
+}
+
+/** نفس الفكرة لما اللي عندنا نص مش استثناء. بيرجّع فاضي لما ما نعرفش نصنّفه. */
+fun whyOfText(raw: String?, lang: String): String {
+    if (raw.isNullOrBlank()) return ""
+    android.util.Log.w("Infinity", raw)
+    val r = raw.lowercase()
+    val key = when {
+        r.contains("timeout") || r.contains("timed out") -> "whyTimeout"
+        r.contains("refused") || r.contains("unreachable") || r.contains("network") -> "whyNetwork"
+        r.contains("unknown host") || r.contains("dns") || r.contains("connect") -> "whyNetwork"
+        r.contains("permission") || r.contains("denied") -> "whyDenied"
+        r.contains("signature") || r.contains("توقيع") -> "whySignature"
+        else -> return ""
+    }
+    return Strings.t(lang, key)
+}
+
+/** «تعذّر كذا · السبب» — والسبب بيتشال خالص لو مش معروف. */
+fun withWhy(base: String, why: String): String = if (why.isBlank()) base else "$base · $why"
+
 fun fileUri(ctx: Context, file: File): Uri =
     FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
 
