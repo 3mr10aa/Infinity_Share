@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import app.infinity.quickshare.p0.QuickSharePrefs
 import java.security.SecureRandom
 import java.util.UUID
 
@@ -77,8 +78,12 @@ object QuickShareBle {
     private fun prefs(context: Context) =
         context.getSharedPreferences("infinity", Context.MODE_PRIVATE)
 
-    /** الـtoggle — مقفول افتراضيًا في أول نسخة. */
-    fun enabled(context: Context) = prefs(context).getBoolean("bleQuickShare", false)
+    /**
+     * الـtoggle — مقفول افتراضيًا. وبيحتاج كمان نافذة استقبال Quick Share شغالة:
+     * إعلان من غير مستقبل بيخلّي الطرف التاني يشوفنا ويجرّب يتصل وما يلاقيش حد.
+     */
+    fun enabled(context: Context) =
+        prefs(context).getBoolean("bleQuickShare", false) && QuickSharePrefs.enabled(context)
 
     fun setEnabled(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean("bleQuickShare", value).apply()

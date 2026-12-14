@@ -27,6 +27,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Switch
+import app.infinity.quickshare.p0.QuickShareInboxService
+import app.infinity.quickshare.p0.QuickSharePrefs
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -246,7 +248,8 @@ fun SettingsTab(
     // إخفاء الجهاز: بيقرا الحالة من النواة نفسها، والتغيير بيمر على النواة مش على التفضيلات
     var hideDevice by remember { mutableStateOf(Prefs.hideDevice(ctx)) }
     var receiveBg by remember { mutableStateOf(Prefs.receiveBg(ctx)) }
-    // Quick Share على BLE — مقفول افتراضيًا؛ المسح بيشتغل برضه لو الصلاحية موجودة
+    // Quick Share — مفتاح واحد بيشغّل تلاتة مع بعض: إعلان BLE، سجل mDNS،
+    // ومستقبل Quick Share نفسه. مقفول افتراضيًا، وبيقفل لوحده بعد نافذة الاستقبال.
     var bleQs by remember { mutableStateOf(QuickShareBle.enabled(ctx)) }
     // Wi-Fi Direct — مقفول افتراضيًا، ومفيش أي اتصال تلقائي
     var wifiDirect by remember { mutableStateOf(WifiDirectLink.enabled(ctx)) }
@@ -501,19 +504,31 @@ fun SettingsTab(
                     g, t("bleQs"),
                     subtitle = t("bleQsDesc") +
                         (if (QuickShareBle.note.isNotEmpty()) " · " + t(QuickShareBle.note) else "") +
-                        (if (QuickShareMdns.note.isNotEmpty()) " · " + t(QuickShareMdns.note) else ""),
+                        (if (QuickShareMdns.note.isNotEmpty()) " · " + t(QuickShareMdns.note) else "") +
+                        (if (bleQs) " · بيقفل لوحده بعد " + QuickSharePrefs.RECEIVE_WINDOW_MINUTES + " دقيقة" else "") +
+                        // معرّف الإعلان: هو اللي بيبان في قايمة Quick Share جانب الاسم.
+                        // لو ظهرت هويتين للجهاز في القايمة، يبقى فيه مصدر إعلان تاني برّه التطبيق ده.
+                        (if (bleQs) " · " + String(QuickShareBle.endpointId(ctx), Charsets.US_ASCII) else ""),
                     control = {
                         Switch(
                             checked = bleQs,
                             onCheckedChange = { v ->
                                 bleQs = v
+                                // مفتاح واحد = تلاتة مع بعض: البلوتوث، السجل، والمستقبل.
+                                // ولما المستقبل ميكونش شغال، السجل مش بيتنشر أصلًا.
+                                QuickSharePrefs.setEnabled(ctx, v)
                                 QuickShareBle.setEnabled(ctx, v)
                                 // إعلان الواي فاي بيمشي ورا نفس المفتاح
                                 QuickShareMdns.setEnabled(ctx, v)
-                                if (v) (ctx as? android.app.Activity)?.let { act ->
-                                    androidx.core.app.ActivityCompat.requestPermissions(
-                                        act, QuickShareBle.neededPermissions(), 9
-                                    )
+                                if (v) {
+                                    QuickShareInboxService.start(ctx)
+                                    (ctx as? android.app.Activity)?.let { act ->
+                                        androidx.core.app.ActivityCompat.requestPermissions(
+                                            act, QuickShareBle.neededPermissions(), 9
+                                        )
+                                    }
+                                } else {
+                                    QuickShareInboxService.stop(ctx)
                                 }
                             }
                         )

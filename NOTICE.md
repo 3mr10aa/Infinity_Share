@@ -4,7 +4,9 @@ Public identity: **nameless** — the approved glass infinity-loop icon alone. `
 
 ## Adapted code
 
-No third-party source code has been copied into this repository. The
+No third-party source code had been copied into this repository before the
+`quickshare-p0` branch; that branch imports the Bada Quick Share modules
+documented below. The
 WebDrop, folder-send, SAS-pairing, direct-IP and BLE-hotspot ideas were
 informed by a reference implementation the user supplied
 (`ContinuumShare_Complete__1.zip`, reviewed 2026-12-12) and reimplemented
@@ -47,3 +49,33 @@ project's own core (supplied by Amr): browser-UI shell, USB sneakernet
 export/import. UI restyled to Amr's design language and spec (slots,
 presence, family section, nameless identity); clipboard slot wired to the
 core's PayloadKind::Clipboard.
+
+## Quick Share modules from Bada (branch `quickshare-p0`, 2026-12-14)
+
+Four Gradle modules under `apps/android/` are copied unchanged from
+[kyujin-cho/Bada](https://github.com/kyujin-cho/Bada) at commit
+`8f92b7a2a85ee5747a114ed12bef3ac1cd57bdc3` (2026-12-07):
+
+- `core-protocol` — Kotlin/JVM Quick Share protocol implementation
+- `core-protocol-test` — shared fixtures and known-answer test vectors
+- `discovery-android` — NsdManager, BLE and Wi-Fi Direct discovery
+- `service-android` — foreground receiver service, notifications, MediaStore writes
+
+Bada is licensed GPL-3.0-or-later; every imported file keeps its original
+SPDX header and copyright line. The protobuf definitions under
+`apps/android/core-protocol/src/main/proto/` are Google LLC's, licensed
+Apache-2.0, and keep their Apache headers; they are distributed here as part
+of a GPL-3.0-or-later work. `apps/android/quickshare-p0/` is new code
+written for this project, also GPL-3.0-or-later.
+
+## License of this repository
+
+From the `quickshare-p0` branch onward the repository is licensed
+GPL-3.0-or-later; see `LICENSE`. Builds published before that branch remain
+under the terms they were published with.
+
+## Trademarks
+
+Quick Share and Nearby Share are trademarks of Google LLC; Samsung is a
+trademark of Samsung Electronics Co., Ltd. This project is not affiliated
+with, endorsed by, or sponsored by Google or Samsung.

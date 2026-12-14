@@ -14,6 +14,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import app.infinity.quickshare.p0.QuickShareInboxService
+import app.infinity.quickshare.p0.QuickSharePrefs
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
@@ -60,9 +62,6 @@ object QuickShareMdns {
     private const val METADATA_LEN = 16
     private const val MAX_NAME_LEN = 0xFF
 
-    /** المنفذ الافتراضي للنواة لو مقدرناش نقراه من الهاندل. */
-    private const val DEFAULT_PORT = 53317
-
     /** كل ما الـIP أو المنفذ يتغيّر، بنعيد التسجيل في التكة اللي بعدها. */
     private const val REFRESH_MS = 20_000L
 
@@ -91,7 +90,8 @@ object QuickShareMdns {
         context.getSharedPreferences("infinity", Context.MODE_PRIVATE)
 
     /** نفس مفتاح الـtoggle بتاع البلوتوث — إعلان واحد، مفتاح واحد. */
-    fun enabled(context: Context) = prefs(context).getBoolean("bleQuickShare", false)
+    fun enabled(context: Context) =
+        prefs(context).getBoolean("bleQuickShare", false) && QuickSharePrefs.enabled(context)
 
     fun setEnabled(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean("bleQuickShare", value).apply()
@@ -171,7 +171,17 @@ object QuickShareMdns {
             note = "mdnsNoWifi"
             return
         }
-        desired = "$ip:${port(c)}"
+        // المنفذ من مستقبل Quick Share نفسه. لو المستقبل مش شغال مفيش سجل
+        // خالص: إعلان منفذ ميت أسوأ من عدم الإعلان، لأن الطرف التاني بيجرّب
+        // يتصل ويفشل بدل ما يشوفنا من الأساس.
+        val port = port()
+        if (port == null) {
+            desired = null
+            step()
+            note = "mdnsNoReceiver"
+            return
+        }
+        desired = "$ip:$port"
         step()
     }
 
@@ -334,15 +344,12 @@ object QuickShareMdns {
         (found.firstOrNull { it.first.startsWith("wlan") } ?: found.firstOrNull())?.second
     }.getOrNull()
 
-    /** المنفذ اللي النواة بتسمع عليه فعلاً — من الهاندل، وبعدها التفضيلات. */
-    private fun port(c: Context): Int {
-        val fromNode = runCatching {
-            Regex("\"tcpPort\"\\s*:\\s*(\\d+)")
-                .find(NodeHolder.handle?.identityJson() ?: "")
-                ?.groupValues?.get(1)?.toIntOrNull()
-        }.getOrNull()
-        return fromNode ?: Prefs.port(c) ?: DEFAULT_PORT
-    }
+    /**
+     * المنفذ اللي بنعلنه: منفذ مستقبل Quick Share الحقيقي، مفيش غيره.
+     * (قبل كده كان منفذ النواة 53317 — وده مستمع TLS مش مستقبل Quick Share،
+     * فأول اتصال من الطرف التاني كان بيفشل.)
+     */
+    private fun port(): Int? = QuickShareInboxService.listeningPort()
 
     @Suppress("DEPRECATION")
     private fun frequencyMhz(c: Context): Int? = runCatching {

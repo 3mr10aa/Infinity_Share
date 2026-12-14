@@ -15,7 +15,7 @@ plugins {
 
 android {
     namespace = "app.continuum.share"
-    compileSdk = 35
+    compileSdk = 36
     buildToolsVersion = "35.0.0"
 
     defaultConfig {
@@ -94,6 +94,8 @@ dependencies {
     implementation("androidx.camera:camera-view:1.5.3")
     // فك الـQR من فريمات الكاميرا — مكتبة Java صافية، مفيش Activity ولا واجهة جاهزة.
     implementation("com.google.zxing:core:3.5.4")
+    // الفرع quickshare-p0: نقطة الوصل مع Quick Share (إضافة فقط).
+    implementation(project(":quickshare-p0"))
     // UniFFI-generated Kotlin bindings are generated into src/main/java/uniffi
     // by scripts/build-android.sh (cargo-ndk + uniffi-bindgen).
 }
