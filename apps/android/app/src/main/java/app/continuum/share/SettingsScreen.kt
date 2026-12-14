@@ -3,6 +3,9 @@ package app.continuum.share
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,8 +44,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +60,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.continuum_share_ffi.NodeHandle
@@ -95,6 +105,84 @@ fun ActionButton(g: Glass, text: String, enabled: Boolean = true, onClick: () ->
             text, color = g.ink.copy(alpha = if (enabled) 0.9f else 0.4f), fontSize = 13.sp,
             fontWeight = FontWeight.Medium
         )
+    }
+}
+
+/**
+ * زرار نسخ بأيقونة مرسومة بإيدينا: مربعين متراكبين، بنفس سُمك خطوط وسماكة
+ * حدود باقي أزرار الإعدادات — مش رمز من مكتبة النظام ولا صورة.
+ *
+ * لما يتداس بينكمش شوية وبيتلون بالسماوي لحظة وبعدها بيرجع. مفيش نص جديد
+ * بيتكتب على الشاشة: الإحساس إن الحاجة اتعملت هو الأنيميشن نفسه.
+ */
+@Composable
+fun CopyIconButton(
+    g: Glass,
+    label: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    val motion = LocalMotion.current
+    var copied by remember { mutableStateOf(false) }
+    val sc by animateFloatAsState(
+        targetValue = if (copied && motion) 0.84f else 1f,
+        animationSpec = spring(dampingRatio = 0.34f, stiffness = 900f),
+        label = "copy-pop"
+    )
+    val ink = if (copied) g.cyan else g.ink.copy(alpha = if (enabled) 0.9f else 0.4f)
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(850)
+            copied = false
+        }
+    }
+    Box(
+        Modifier.size(30.dp)
+            .graphicsLayer { scaleX = sc; scaleY = sc }
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.White.copy(alpha = if (g.dark) 0.10f else 0.85f))
+            .border(1.dp, Color.White.copy(alpha = if (g.dark) 0.20f else 1f), RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled, onClickLabel = label) {
+                onClick()
+                copied = true
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.size(15.dp)) {
+            val s = size.minDimension
+            val stroke = s * 0.105f
+            val b = s * 0.08f            // مكان المربع اللي ورا
+            val r = s * 0.16f
+            val back = s * 0.60f
+            val fl = s * 0.32f           // مكان المربع اللي قدام
+            val fs = s * 0.60f
+            val gap = stroke * 1.2f      // فاصل صغير عند التقاطع بدل ما الطرفين يخبطوا
+            val st = Stroke(
+                width = stroke,
+                cap = androidx.compose.ui.graphics.StrokeCap.Butt,
+                join = androidx.compose.ui.graphics.StrokeJoin.Round
+            )
+            // المربع اللي ورا: مفتوح عند الركن اللي المربع اللي قدام بيدخل عليه
+            val path = Path().apply {
+                moveTo(b + back, fl - gap)
+                lineTo(b + back, b + r)
+                quadraticBezierTo(b + back, b, b + back - r, b)
+                lineTo(b + r, b)
+                quadraticBezierTo(b, b, b, b + r)
+                lineTo(b, b + back - r)
+                quadraticBezierTo(b, b + back, b + r, b + back)
+                lineTo(fl - gap, b + back)
+            }
+            drawPath(path, color = ink, style = st)
+            // المربع اللي قدام
+            drawRoundRect(
+                color = ink,
+                topLeft = Offset(fl, fl),
+                size = Size(fs, fs),
+                cornerRadius = CornerRadius(r, r),
+                style = st
+            )
+        }
     }
 }
 
@@ -733,10 +821,19 @@ fun SettingsTab(
                 SettingRow(
                     g, t("diagnostics"),
                     control = {
-                        ActionButton(g, if (showDiag) t("hide") else t("show")) {
-                            showDiag = !showDiag
-                            if (showDiag) scope.launch {
-                                diag = withContext(Dispatchers.IO) { prettyJson(node.diagnosticsJson()) }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            // النسخ بياخد نفس النص المعروض بالحرف — واحد لواحد.
+                            if (showDiag && diag.isNotEmpty()) {
+                                CopyIconButton(g, t("copy")) { setClipboard(ctx, diag) }
+                            }
+                            ActionButton(g, if (showDiag) t("hide") else t("show")) {
+                                showDiag = !showDiag
+                                if (showDiag) scope.launch {
+                                    diag = withContext(Dispatchers.IO) { prettyJson(node.diagnosticsJson()) }
+                                }
                             }
                         }
                     }
