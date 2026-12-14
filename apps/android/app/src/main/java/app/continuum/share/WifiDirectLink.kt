@@ -445,11 +445,12 @@ object WifiDirectLink {
     // ------------------------------------------------------------- مسار الفشل
 
     /**
-     * أي استثناء بيوقف هنا: بنسجّله بالحرف وبنعرضه في الواجهة.
+     * أي استثناء بيوقف هنا: بيتسجّل بالحرف وبيتعرض في الواجهة (`note` + `lastError`).
      *
-     * **الإصلاح الذاتي (قفل المفتاح) للأخطاء القاتلة بس** — صلاحية مرفوضة، جهاز/P2P
-     * مش مدعوم، أو فشل تسجيل الـreceiver. أي خطأ عابر (شبكة، `ENETUNREACH`، راديو)
-     * بيتسجّل وبس، والمفتاح بيفضل زي ما المستخدم اختاره، وبنحاول تاني بعد شوية.
+     * **التفضيل المحفوظ ما بيتغيّرش من أي مسار خطأ — أبدًا.** المفتاح بيفضل زي ما
+     * المستخدم اختاره، مهما حصل: خطأ قاتل (صلاحية/جهاز مش مدعوم) بيسيب المفتاح
+     * مفتوح ومابيعملش محاولة تانية لحد ما المستخدم يرجع، وخطأ عابر (شبكة،
+     * `ENETUNREACH`، راديو) بيعيد المحاولة بعد شوية. سبب الفشل بيظهر تحت الصف.
      */
     private fun fail(where: String, t: Throwable) {
         lastError = where + ": " + t.javaClass.simpleName +
@@ -457,7 +458,6 @@ object WifiDirectLink {
         runCatching { android.util.Log.e("InfinityWD", "wifidirect " + where, t) }
         if (isFatal(where, t)) {
             note = "wdError"
-            runCatching { ctx?.let { prefs(it).edit().putBoolean("wifiDirect", false).apply() } }
             runCatching { teardown() }
             return
         }
