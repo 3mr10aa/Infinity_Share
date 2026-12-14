@@ -40,7 +40,12 @@ data class P2pPeer(val address: String, val name: String, val available: Boolean
  * المستخدم يدوس على جهاز → بنعمل `connect` → اللي بيطلع عميل بياخد عنوان الـgroup
  * owner ويبلّغه للنواة بـ`addPeer` → **بروتوكولنا** (TLS + discover + device_id)
  * هو اللي بيقول ده جهاز Infinity ولا لأ. لو البروتوكول مردّش، بنفصل فورًا وبنقول
- * للمستخدم «ده مش جهاز Infinity» — مش بنسيب اتصال مفتوح بجهاز غريب.
+ * للمستخدم «ده مش جهاز Infinity».
+ *
+ * **قاعدة إجبارية: أي استثناء هنا بيتحوّل لحالة ورسالة، وعمره ما بيطلع برّه.**
+ * كل مدخل (lifecycle / receiver / callback / thread) متلفّف بـtry/catch، ولو
+ * `start()` فشل بنقفل المفتاح تلقائيًا — ميزة بتقفل التطبيق أسوأ من ميزة مش موجودة.
+ * طلب الصلاحية **مش** بيحصل هنا خالص: بيحصل من دوسة المستخدم على المفتاح بس.
  *
  * مقفول افتراضيًا: مفيش مسح ولا إعلان ولا اتصال قبل ما المستخدم يفعّله، ومفيش أي
  * اتصال تلقائي بأي جهاز في أي حالة.
@@ -48,6 +53,10 @@ data class P2pPeer(val address: String, val name: String, val available: Boolean
 object WifiDirectLink {
     /** مفتاح رسالة للواجهة — فاضي = مفيش حاجة تتقال. */
     var note by mutableStateOf("")
+        private set
+
+    /** آخر خطأ بالحرف (نوعه ورسالته) — بيتعرض في الإعدادات عشان نعرف السبب بدل التخمين. */
+    var lastError by mutableStateOf("")
         private set
 
     /** الأجهزة المتاحة دلوقتي — كلها، من غير فلترة. */
@@ -69,7 +78,6 @@ object WifiDirectLink {
     private var node: NodeHandle? = null
     private var ctx: Context? = null
     private var running = false
-    private var asked = false
 
     // ---------------------------------------------------------------- إعدادات
 
@@ -80,8 +88,12 @@ object WifiDirectLink {
     fun enabled(context: Context) = prefs(context).getBoolean("wifiDirect", false)
 
     fun setEnabled(context: Context, value: Boolean) {
-        prefs(context).edit().putBoolean("wifiDirect", value).apply()
-        if (!value) stop()
+        try {
+            prefs(context).edit().putBoolean("wifiDirect", value).apply()
+            if (!value) stop() else lastError = ""
+        } catch (t: Throwable) {
+            fail("setEnabled", t)
+        }
     }
 
     fun permission(): String =
@@ -92,14 +104,25 @@ object WifiDirectLink {
         if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES)
         else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
 
-    fun supported(context: Context): Boolean =
+    fun supported(context: Context): Boolean = try {
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_DIRECT) &&
             context.getSystemService(Context.WIFI_P2P_SERVICE) is WifiP2pManager
+    } catch (t: Throwable) {
+        false
+    }
 
     // ------------------------------------------------------------- دورة الحياة
 
-    /** يتنادى مع onResume؛ مابيعملش حاجة لو الـtoggle مقفول. */
+    /** يتنادى مع onResume؛ مابيعملش حاجة لو الـtoggle مقفول. مفيش طلب صلاحية هنا. */
     fun start(activity: Activity, handle: NodeHandle?) {
+        try {
+            startInner(activity, handle)
+        } catch (t: Throwable) {
+            fail("start", t)
+        }
+    }
+
+    private fun startInner(activity: Activity, handle: NodeHandle?) {
         node = handle
         val c = activity.applicationContext
         ctx = c
@@ -112,14 +135,11 @@ object WifiDirectLink {
             note = "wdUnsupported"
             return
         }
+        // الصلاحية بتتطلب من دوسة المستخدم على المفتاح بس (في الإعدادات)، مش من هنا
         if (ContextCompat.checkSelfPermission(activity, permission()) !=
             PackageManager.PERMISSION_GRANTED
         ) {
             note = "wdPermission"
-            if (!asked) {
-                asked = true
-                activity.requestPermissions(neededPermissions(), 10)
-            }
             return
         }
         val mgr = activity.getSystemService(Context.WIFI_P2P_SERVICE) as WifiP2pManager
@@ -136,32 +156,27 @@ object WifiDirectLink {
         }
         val rec = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                if (!running) return
-                when (intent.action) {
-                    WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION -> {
-                        val state = intent.getIntExtra(WifiP2pManager.EXTRA_WIFI_STATE, -1)
-                        if (state == WifiP2pManager.WIFI_P2P_STATE_ENABLED) discover()
-                        else {
-                            note = "wdWifiOff"
-                            peers = emptyList()
-                        }
-                    }
-                    WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> onPeers()
-                    WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> onConnection()
+                try {
+                    onAction(intent)
+                } catch (t: Throwable) {
+                    fail("receiver", t)
                 }
             }
         }
-        val registered = runCatching {
+        val registered = try {
             if (Build.VERSION.SDK_INT >= 33) {
                 activity.registerReceiver(rec, filter, Context.RECEIVER_NOT_EXPORTED)
             } else {
                 activity.registerReceiver(rec, filter)
             }
-        }.isSuccess
+            true
+        } catch (t: Throwable) {
+            fail("registerReceiver", t)
+            false
+        }
         if (!registered) {
             manager = null
             channel = null
-            note = "wdUnsupported"
             return
         }
         receiver = rec
@@ -173,8 +188,17 @@ object WifiDirectLink {
 
     /** يتنادى مع onPause: بنفك كل حاجة وبنرجع الراديو زي ما كان. */
     fun stop() {
+        try {
+            teardown()
+            note = ""
+        } catch (t: Throwable) {
+            fail("stop", t)
+        }
+    }
+
+    /** الفك نفسه — كل خطوة فيه محمية، ومابيرميش استثناء. */
+    private fun teardown() {
         running = false
-        asked = false
         main.removeCallbacks(tick)
         val rec = receiver
         val c = ctx
@@ -187,58 +211,93 @@ object WifiDirectLink {
         node = null
         peers = emptyList()
         busyAddress = null
-        note = ""
     }
 
     private val tick = object : Runnable {
         override fun run() {
             if (!running) return
-            discover()
-            onPeers()
-            main.postDelayed(this, TICK_MS)
+            try {
+                discover()
+                onPeers()
+                main.postDelayed(this, TICK_MS)
+            } catch (t: Throwable) {
+                fail("tick", t)
+            }
         }
     }
 
     // ---------------------------------------------------------------- الاكتشاف
 
+    private fun onAction(intent: Intent) {
+        if (!running) return
+        when (intent.action) {
+            WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION -> {
+                val state = intent.getIntExtra(WifiP2pManager.EXTRA_WIFI_STATE, -1)
+                if (state == WifiP2pManager.WIFI_P2P_STATE_ENABLED) discover()
+                else {
+                    note = "wdWifiOff"
+                    peers = emptyList()
+                }
+            }
+            WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> onPeers()
+            WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> onConnection()
+        }
+    }
+
     private fun discover() {
         val mgr = manager ?: return
         val ch = channel ?: return
-        runCatching {
+        try {
             mgr.discoverPeers(ch, object : WifiP2pManager.ActionListener {
                 override fun onSuccess() {
-                    if (running && peers.isEmpty()) note = "wdSearching"
+                    try {
+                        if (running && peers.isEmpty()) note = "wdSearching"
+                    } catch (t: Throwable) {
+                        fail("discover.onSuccess", t)
+                    }
                 }
 
                 override fun onFailure(reason: Int) {
-                    if (!running) return
-                    main.postDelayed({ if (running) discover() }, TICK_MS)
+                    try {
+                        if (!running) return
+                        main.postDelayed({ if (running) discover() }, TICK_MS)
+                    } catch (t: Throwable) {
+                        fail("discover.onFailure", t)
+                    }
                 }
             })
+        } catch (t: Throwable) {
+            fail("discover", t)
         }
     }
 
     private fun onPeers() {
         val mgr = manager ?: return
         val ch = channel ?: return
-        runCatching {
+        try {
             mgr.requestPeers(ch) { list ->
-                if (!running) return@requestPeers
-                val mapped = list?.deviceList.orEmpty().map { d ->
-                    P2pPeer(
-                        address = d.deviceAddress ?: "",
-                        name = d.deviceName ?: "",
-                        available = d.status == WifiP2pDevice.AVAILABLE,
+                try {
+                    if (!running) return@requestPeers
+                    val mapped = list?.deviceList.orEmpty().map { d ->
+                        P2pPeer(
+                            address = d.deviceAddress ?: "",
+                            name = d.deviceName ?: "",
+                            available = d.status == WifiP2pDevice.AVAILABLE,
+                        )
+                    }.filter { it.address.isNotBlank() }
+                    // المرشّح الأول، بعده المتاح، وبعدين بالاسم — عرض بس، مفيش حجب
+                    peers = mapped.sortedWith(
+                        compareByDescending<P2pPeer> { it.candidate }
+                            .thenByDescending { it.available }
+                            .thenBy { it.name.lowercase() }
                     )
-                }.filter { it.address.isNotBlank() }
-                // المرشّح الأول، بعده المتاح، وبعدين بالاسم — عرض بس، مفيش حجب
-                peers = mapped.sortedWith(
-                    compareByDescending<P2pPeer> { it.candidate }
-                        .thenByDescending { it.available }
-                        .thenBy { it.name.lowercase() }
-                )
-                if (peers.isNotEmpty() && note == "wdSearching") note = ""
+                    if (peers.isNotEmpty() && note == "wdSearching") note = ""
+                } catch (t: Throwable) {
+                    fail("requestPeers", t)
+                }
             }
+        } catch (t: Throwable) {
+            fail("onPeers", t)
         }
     }
 
@@ -246,62 +305,82 @@ object WifiDirectLink {
 
     /** المستخدم داس على جهاز: اتصال مباشر. مفيش أي اتصال تلقائي في أي حالة. */
     fun connect(address: String) {
-        if (busyAddress != null) return
-        val mgr = manager ?: return
-        val ch = channel ?: return
-        if (address.isBlank()) return
-        val config = WifiP2pConfig().apply {
-            deviceAddress = address
-            wps.setup = WpsInfo.PBC
-        }
-        busyAddress = address
-        note = "wdConnecting"
-        runCatching {
+        try {
+            if (busyAddress != null) return
+            val mgr = manager ?: return
+            val ch = channel ?: return
+            if (address.isBlank()) return
+            val config = WifiP2pConfig().apply {
+                deviceAddress = address
+                wps.setup = WpsInfo.PBC
+            }
+            busyAddress = address
+            note = "wdConnecting"
             mgr.connect(ch, config, object : WifiP2pManager.ActionListener {
                 override fun onSuccess() {
-                    if (running) note = "wdConnecting"
+                    try {
+                        if (running) note = "wdConnecting"
+                    } catch (t: Throwable) {
+                        fail("connect.onSuccess", t)
+                    }
                 }
 
                 override fun onFailure(reason: Int) {
-                    if (!running) return
-                    busyAddress = null
-                    note = "wdFailed"
+                    try {
+                        if (!running) return
+                        busyAddress = null
+                        note = "wdFailed"
+                    } catch (t: Throwable) {
+                        fail("connect.onFailure", t)
+                    }
                 }
             })
-        }.onFailure {
+        } catch (t: Throwable) {
             busyAddress = null
-            note = "wdFailed"
+            fail("connect", t)
         }
     }
 
     private fun onConnection() {
         val mgr = manager ?: return
         val ch = channel ?: return
-        runCatching {
+        try {
             mgr.requestConnectionInfo(ch) { info ->
-                if (!running) return@requestConnectionInfo
-                if (info == null || !info.groupFormed) {
-                    if (busyAddress != null) {
+                try {
+                    if (!running) return@requestConnectionInfo
+                    if (info == null || !info.groupFormed) {
+                        if (busyAddress != null) {
+                            busyAddress = null
+                            note = "wdFailed"
+                        }
+                        return@requestConnectionInfo
+                    }
+                    if (info.isGroupOwner) {
+                        // إحنا الـowner: الطرف التاني هو اللي بيعملنا probe وبيثبت نفسه
+                        note = "wdWaiting"
+                        return@requestConnectionInfo
+                    }
+                    val go = info.groupOwnerAddress?.hostAddress
+                    val handle = node
+                    if (go == null || handle == null) {
                         busyAddress = null
                         note = "wdFailed"
+                        return@requestConnectionInfo
                     }
-                    return@requestConnectionInfo
+                    note = "wdChecking"
+                    Thread {
+                        try {
+                            verify(handle, go)
+                        } catch (t: Throwable) {
+                            fail("verify", t)
+                        }
+                    }.start()
+                } catch (t: Throwable) {
+                    fail("connectionInfo", t)
                 }
-                if (info.isGroupOwner) {
-                    // إحنا الـowner: الطرف التاني هو اللي بيعملنا probe وبيثبت نفسه
-                    note = "wdWaiting"
-                    return@requestConnectionInfo
-                }
-                val go = info.groupOwnerAddress?.hostAddress
-                val handle = node
-                if (go == null || handle == null) {
-                    busyAddress = null
-                    note = "wdFailed"
-                    return@requestConnectionInfo
-                }
-                note = "wdChecking"
-                Thread { verify(handle, go) }.start()
             }
+        } catch (t: Throwable) {
+            fail("onConnection", t)
         }
     }
 
@@ -315,13 +394,17 @@ object WifiDirectLink {
         // الأجهزة نفسها لحد ما يظهر جهاز على نفس العنوان.
         val found = probed || poll(handle, go)
         main.post {
-            if (!running) return@post
-            busyAddress = null
-            if (found) {
-                note = "wdLinked"
-            } else {
-                note = "wdNotInfinity"
-                disconnect()
+            try {
+                if (!running) return@post
+                busyAddress = null
+                if (found) {
+                    note = "wdLinked"
+                } else {
+                    note = "wdNotInfinity"
+                    disconnect()
+                }
+            } catch (t: Throwable) {
+                fail("verify.done", t)
             }
         }
     }
@@ -346,5 +429,22 @@ object WifiDirectLink {
         val ch = channel ?: return
         runCatching { mgr.cancelConnect(ch, null) }
         runCatching { mgr.removeGroup(ch, null) }
+    }
+
+    // ------------------------------------------------------------- مسار الفشل
+
+    /**
+     * أي استثناء بيوقف هنا: بنسجّله بالحرف، بنعرضه في الواجهة، ولو كان في `start`
+     * بنقفل المفتاح تلقائيًا عشان التطبيق يفتح عادي من التشغيل الجاي.
+     */
+    private fun fail(where: String, t: Throwable) {
+        lastError = where + ": " + t.javaClass.simpleName +
+            (t.message?.let { " — " + it } ?: "")
+        note = "wdError"
+        runCatching { android.util.Log.e("InfinityWD", "wifidirect " + where, t) }
+        if (where == "start" || where == "registerReceiver") {
+            runCatching { ctx?.let { prefs(it).edit().putBoolean("wifiDirect", false).apply() } }
+            runCatching { teardown() }
+        }
     }
 }

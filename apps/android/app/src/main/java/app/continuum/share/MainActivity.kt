@@ -135,12 +135,11 @@ class MainActivity : ComponentActivity() {
         if (NodeHolder.handle == null) TransferService.start(this)
         // بحث تلقائي عن الأجهزة طول ما إحنا في المقدمة (مفيش حاجة بتشتغل في الخلفية)
         DiscoveryLoop.start()
-        // Quick Share على BLE: مقفول افتراضيًا مع الـtoggle
-        QuickShareBle.start(this)
-        // Quick Share على الواي فاي (mDNS): نفس الـtoggle، وبيبان في شيت المشاركة
-        QuickShareMdns.start(this)
-        // Wi-Fi Direct: مقفول افتراضيًا، والمستخدم هو اللي بيختار الجهاز
-        WifiDirectLink.start(this, NodeHolder.handle)
+        // كل ميزة ورا toggle: أي استثناء هنا بيتحوّل لصمت — عمره ما بيقفل التطبيق
+        // (ميزة بتقفل التطبيق أسوأ من ميزة مش موجودة)
+        runCatching { QuickShareBle.start(this) }
+        runCatching { QuickShareMdns.start(this) }
+        runCatching { WifiDirectLink.start(this, NodeHolder.handle) }
         // المفضلة: بتتقري من التفضيلات مرة كل دخول عشان النجمة تبان صح
         Favorites.load(this)
         // سجل التحويلات: بيتحمّل من التخزين عشان يفضل بعد قفل التطبيق
@@ -152,10 +151,10 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         DiscoveryLoop.stop()
-        QuickShareBle.stop()
+        runCatching { QuickShareBle.stop() }
         // الواي فاي بيسكت في الخلفية إلا لو المستخدم مفعّل الاستقبال في الخلفية
-        QuickShareMdns.setForeground(false)
-        WifiDirectLink.stop()
+        runCatching { QuickShareMdns.setForeground(false) }
+        runCatching { WifiDirectLink.stop() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

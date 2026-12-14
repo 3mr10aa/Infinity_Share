@@ -506,17 +506,21 @@ fun SettingsTab(
                 SettingRow(
                     g, t("wdToggle"),
                     subtitle = t("wdToggleDesc") +
-                        (if (WifiDirectLink.note.isNotEmpty()) " · " + t(WifiDirectLink.note) else ""),
+                        (if (WifiDirectLink.note.isNotEmpty()) " · " + t(WifiDirectLink.note) else "") +
+                        (if (WifiDirectLink.lastError.isNotEmpty()) " · " + WifiDirectLink.lastError else ""),
                     control = {
                         Switch(
                             checked = wifiDirect,
                             onCheckedChange = { v ->
                                 wifiDirect = v
                                 WifiDirectLink.setEnabled(ctx, v)
-                                if (v) (ctx as? android.app.Activity)?.let { act ->
-                                    androidx.core.app.ActivityCompat.requestPermissions(
-                                        act, WifiDirectLink.neededPermissions(), 10
-                                    )
+                                // طلب الصلاحية من دوسة المستخدم بس (مش من الـlifecycle)، ومحمي
+                                if (v) runCatching {
+                                    (ctx as? android.app.Activity)?.let { act ->
+                                        androidx.core.app.ActivityCompat.requestPermissions(
+                                            act, WifiDirectLink.neededPermissions(), 10
+                                        )
+                                    }
                                 }
                             }
                         )
