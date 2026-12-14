@@ -306,6 +306,13 @@ impl NodeHandle {
         serde_json::to_string(&self.node.webdrop_status()).unwrap_or_default()
     }
 
+    /// Render a QR for any text as SVG, using the same renderer the portal already
+    /// uses. Exposed so the app can show the handshake payload without a second
+    /// encoder in Kotlin. Empty string means the renderer refused the input.
+    pub fn qr_svg(&self, text: String) -> String {
+        continuum_send_core::qr_svg(&text)
+    }
+
     pub fn localsend_send_file(&self, endpoint: String, path: String) -> Result<String, FfiError> {
         let addr = endpoint
             .parse()
