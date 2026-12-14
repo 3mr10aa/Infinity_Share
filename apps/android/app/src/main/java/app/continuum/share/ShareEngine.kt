@@ -167,8 +167,9 @@ object ShareEngine {
         }
 
         // ٣) البلوتوث: إعلان + مسح. الصلاحية بتظهر في note بتاعته (bleNoPerm)،
-        //    والإعلان نفسه مش بيبدأ غير لما المنفذ يبقى موجود.
+        //    والإعلان نفسه مش بيبدأ غير لما المنفذ يبقى موجود ومضيف GATT يبقى شغال.
         runCatching { QuickShareBle.setReceiverReady(port != null) }
+        runCatching { QuickShareBle.setBleHostReady(QuickShareInboxService.bleHostActive()) }
         runCatching { QuickShareBle.start(c) }
         runCatching { QuickShareBle.setForeground(foreground) }
 
