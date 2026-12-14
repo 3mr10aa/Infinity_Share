@@ -281,3 +281,101 @@ fun HandshakeTile(
         }
     }
 }
+
+/** المسار اللي وصّل فعلًا — للعرض في سطر التحويل لاحقًا. */
+enum class Route { LAN, P2P }
+
+data class ScanBundle(
+    val code: String,
+    val lan: List<String>,
+    val p2pAddress: String?,
+    val instance: String?,
+)
+
+sealed class ScanOutcome {
+    data class Paired(val device: Device, val route: Route, val sas: String) : ScanOutcome()
+    object NotOurs : ScanOutcome()
+    object Unreachable : ScanOutcome()
+}
+
+/** قراءة حمولة `infinity://r/1?...` — أي حاجة تانية null. حقول مجهولة بتتسكّت (توافق للأمام). */
+fun parseBundle(raw: String): ScanBundle? {
+    val s = raw.trim()
+    if (!s.startsWith(Handshake.SCHEME + "?")) return null
+    val q = s.substringAfter('?')
+    val m = q.split('&').mapNotNull {
+        val i = it.indexOf('=')
+        if (i <= 0) null else it.substring(0, i) to it.substring(i + 1)
+    }.toMap()
+    val code = m["c"]?.filter { it.isDigit() }?.takeIf { it.length == 6 } ?: return null
+    val lan = m["l"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    return ScanBundle(code, lan, m["p"]?.takeIf { it.isNotBlank() }, m["s"]?.takeIf { it.isNotBlank() })
+}
+
+/** هل العنوان ده على نفس الشبكة الفرعية بتاعة واحدة من واجهاتنا؟ */
+private fun sameSubnet(host: String): Boolean = try {
+    val target = java.net.InetAddress.getByName(host).address
+    var hit = false
+    for (nif in Collections.list(NetworkInterface.getNetworkInterfaces() ?: return false)) {
+        if (!nif.isUp || nif.isLoopback) continue
+        for (ia in nif.interfaceAddresses) {
+            val a = ia.address
+            if (a !is Inet4Address) continue
+            val bits = ia.networkPrefixLength.toInt()
+            val mask = if (bits == 0) 0 else (-1 shl (32 - bits))
+            fun v(b: ByteArray) = ((b[0].toInt() and 255) shl 24) or ((b[1].toInt() and 255) shl 16) or
+                ((b[2].toInt() and 255) shl 8) or (b[3].toInt() and 255)
+            if ((v(a.address) and mask) == (v(target) and mask)) hit = true
+        }
+    }
+    hit
+} catch (t: Throwable) {
+    false
+}
+
+/**
+ * سلم المسارات بعد المسح، من غير ما نسأل المستخدم أي حاجة:
+ * ١) عنوان شبكة محلية على نفس الشبكة الفرعية (سقف انتظار ١.٢ ثانية)،
+ * ٢) واي فاي مباشر بالاسم (لو شغال)، ٣) فشل واضح.
+ * بعد ما مسار يثبت إنه جهازنا: اقتران بالكود. كل مسار فاشل بينزل للي بعده لوحده.
+ */
+suspend fun connectFromScan(node: NodeHandle, b: ScanBundle): ScanOutcome {
+    val port0 = b.lan.firstOrNull()?.substringAfterLast(':')?.toIntOrNull() ?: 53317
+    var endpoint: String? = null
+    var route = Route.LAN
+    // ١) الشبكة المحلية
+    for (ep in b.lan) {
+        val host = ep.substringBeforeLast(':')
+        val port = ep.substringAfterLast(':', "").toIntOrNull() ?: continue
+        if (!sameSubnet(host)) continue
+        // خيط منفصل: النداء بيتحجب، والمهلة لازم ترجع في ١.٢ ثانية مهما حصل
+        val done = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        Thread { done.complete(runCatching { node.addPeer(host, port.toUShort()) }.isSuccess) }.start()
+        val ok = kotlinx.coroutines.withTimeoutOrNull(1200) { done.await() } ?: false
+        if (ok) { endpoint = ep; break }
+    }
+    // ٢) واي فاي مباشر
+    if (endpoint == null && b.instance != null) {
+        val go = kotlinx.coroutines.suspendCancellableCoroutine<String?> { c ->
+            WifiDirectLink.connectToService(b.instance) { r -> if (c.isActive) c.resume(r) {} }
+        }
+        if (go != null) { endpoint = "$go:$port0"; route = Route.P2P }
+    }
+    val ep = endpoint ?: return ScanOutcome.Unreachable
+    return try {
+        val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            JSONObject(node.pair(ep, b.code))
+        }
+        val d = r.optJSONObject("device") ?: return ScanOutcome.NotOurs
+        val id = d.optString("deviceId")
+        if (id.isEmpty()) return ScanOutcome.NotOurs
+        ScanOutcome.Paired(
+            Device(id, d.optString("alias"), "online-nearby", true, listOf(ep),
+                System.currentTimeMillis() / 1000, null, false),
+            route, r.optString("sasCode"),
+        )
+    } catch (t: Throwable) {
+        android.util.Log.w("Infinity", "pair", t)
+        ScanOutcome.Unreachable
+    }
+}
