@@ -160,9 +160,13 @@ class MainActivity : ComponentActivity() {
     /**
      * بعد ما المستخدم يوافق على الصلاحية، التفعيل بيبدأ على طول — مش محتاج يدوس
      * على المفتاح تاني. (٩ = البلوتوث، ١٠ = Wi-Fi Direct)
+     *
+     * التوقيع `Array<String>` مش `Array<out String>`: `ComponentActivity` هنا
+     * بيورّث الدالة من `android.app.Activity` بتوقيع `Array<String>`، فـ`out`
+     * بتخلّي الـoverride «overrides nothing» وبتكسر النداء لـsuper.
      */
     override fun onRequestPermissionsResult(
-        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+        requestCode: Int, permissions: Array<String>, grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 9 || requestCode == 10) {
