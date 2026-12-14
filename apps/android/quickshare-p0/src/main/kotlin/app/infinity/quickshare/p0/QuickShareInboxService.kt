@@ -199,9 +199,11 @@ public class QuickShareInboxService : Service() {
         private const val TAG = "QuickShareP0"
         private const val CHANNEL_ID = "quickshare-p0"
         private const val CHANNEL_NAME = "Quick Share (تجربة)"
-        // مش const: النص بيتبني من مدة النافذة عشان ما يتكررش الرقم في مكانين.
-        private val NOTIFICATION_TEXT =
-            "مستقبل Quick Share شغال — بيقفل لوحده بعد " + QuickSharePrefs.RECEIVE_WINDOW_MINUTES + " دقيقة"
+        // مفيش أي مدة في النص عن قصد: المستقبل بيفضل شغال لحد ما المستخدم يقفله
+        // من زرار «إيقاف» هنا أو من المفتاح في الإعدادات. أي ذكر لمدة كان بيوعد
+        // بحاجة الكود مبيعملها.
+        private const val NOTIFICATION_TEXT =
+            "مستقبل Quick Share شغال — بيفضل شغال لحد ما تقفله من الزرار ده"
         private const val NOTIFICATION_ID = 7710
 
         /**

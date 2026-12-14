@@ -249,7 +249,7 @@ fun SettingsTab(
     var hideDevice by remember { mutableStateOf(Prefs.hideDevice(ctx)) }
     var receiveBg by remember { mutableStateOf(Prefs.receiveBg(ctx)) }
     // Quick Share — مفتاح واحد بيشغّل تلاتة مع بعض: إعلان BLE، سجل mDNS،
-    // ومستقبل Quick Share نفسه. مقفول افتراضيًا، وبيقفل لوحده بعد نافذة الاستقبال.
+    // ومستقبل Quick Share نفسه. مقفول افتراضيًا، وبيفضل شغال لحد ما المستخدم يقفله.
     var bleQs by remember { mutableStateOf(QuickShareBle.enabled(ctx)) }
     // Wi-Fi Direct — مقفول افتراضيًا، ومفيش أي اتصال تلقائي
     var wifiDirect by remember { mutableStateOf(WifiDirectLink.enabled(ctx)) }

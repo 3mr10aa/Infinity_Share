@@ -8,17 +8,18 @@ package app.infinity.quickshare.p0
 import android.content.Context
 
 /**
- * مفتاح تشغيل/إيقاف استقبال Quick Share (تجريبي) + نافذة زمنية محدودة.
+ * مفتاح تشغيل/إيقاف استقبال Quick Share (تجريبي).
  *
- * مقفول افتراضيًا. لما يتفتح بيتسجل معاه وقت انتهاء ([RECEIVE_WINDOW_MINUTES])،
- * وبعد كده المفتاح بيرجع مقفول لوحده والخدمة بتقف.
+ * المفتاح هو اللي بيقرر، مش الوقت: لما يتفتح بيفضل مفتوح لحد ما المستخدم يقفله.
+ * [enabled] و[RECEIVE_WINDOW_MINUTES] فضلوا موجودين للتوافق، بس مفيش حاجة في
+ * التطبيق بتقفل الاستقبال على الوقت — القرار في `ShareEngine` عند التطبيق.
  */
 public object QuickSharePrefs {
     private const val PREFS_NAME = "quickshare_p0"
     private const val KEY_ENABLED = "receive_enabled"
     private const val KEY_EXPIRES_AT = "receive_expires_at_ms"
 
-    /** طول نافذة الاستقبال الواحدة بالدقايق. عدّل الرقم ده بس لو عايز مدة تانية. */
+    /** مدة تاريخية بقت للمعلومة بس — مفيش إقفال تلقائي بيحصل بعدها. */
     public const val RECEIVE_WINDOW_MINUTES: Long = 15
 
     public fun enabled(context: Context): Boolean {
