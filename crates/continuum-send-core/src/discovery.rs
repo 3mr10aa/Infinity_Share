@@ -72,11 +72,28 @@ fn announcement_transcript(
     .into_bytes()
 }
 
+/// نتيجة فتح سوكيت واحد — من نظرة واحدة نعرف إذا الطرف مستمع ولا لأ.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SocketStatus {
+    /// `tcp` · `udp-discovery` · `mdns` · `localsend`
+    pub name: String,
+    /// المنفذ اللي طلبناه
+    pub port: u16,
+    pub ok: bool,
+    /// المنفذ اللي اتفتح فعلًا (لو اتفتح)
+    pub bound_port: Option<u16>,
+    /// الخطأ بالحرف (`EADDRINUSE` وغيره)
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscoveryDiagnostics {
     pub started_at_unix: u64,
     pub finished_at_unix: Option<u64>,
+    /// حالة كل سوكيت وقت التشغيل — بتتحط من النواة عند الفتح، مش جزء من المسح
+    pub listening: Vec<SocketStatus>,
     pub interfaces: Vec<String>,
     pub interface_changes: Vec<String>,
     pub multicast_sent: usize,

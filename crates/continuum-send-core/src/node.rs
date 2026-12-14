@@ -153,6 +153,8 @@ pub struct Node {
     observations: Mutex<HashMap<String, ObservedDevice>>,
     localsend_observations: Mutex<HashMap<String, (LocalSendDevice, SocketAddr, u64)>>,
     diagnostics: Mutex<DiscoveryDiagnostics>,
+    /// حالة فتح السوكيتات — بتتحط مرة عند التشغيل وبتتحط في كل لقطة تشخيص
+    bind_status: Mutex<Vec<SocketStatus>>,
     /// مسح واحد في المرة: مسحين متزامنين بيصفّروا لقطة التشخيص على بعض
     refresh_lock: Mutex<()>,
     pair_code: Mutex<Option<String>>,
@@ -194,6 +196,7 @@ impl Node {
             observations: Mutex::new(HashMap::new()),
             localsend_observations: Mutex::new(HashMap::new()),
             diagnostics: Mutex::new(diagnostics),
+            bind_status: Mutex::new(Vec::new()),
             refresh_lock: Mutex::new(()),
             sessions: Mutex::new(HashMap::new()),
             localsend_session: Mutex::new(None),
@@ -328,7 +331,23 @@ impl Node {
     }
 
     pub fn diagnostics(&self) -> DiscoveryDiagnostics {
-        self.diagnostics.lock().unwrap().clone()
+        let mut diag = self.diagnostics.lock().unwrap().clone();
+        // حالة السوكيتات مش جزء من المسح، فبتتحط في كل لقطة من مكانها
+        diag.listening = self.bind_status.lock().unwrap().clone();
+        diag
+    }
+
+    /// تسجيل نتيجة فتح سوكيت (نجاح أو خطأ بالحرف) للقطة التشخيص.
+    fn record_bind(&self, name: &str, port: u16, bound: Option<u16>, error: Option<String>) {
+        let mut status = self.bind_status.lock().unwrap();
+        status.retain(|entry| entry.name != name);
+        status.push(SocketStatus {
+            name: name.to_string(),
+            port,
+            ok: error.is_none(),
+            bound_port: bound,
+            error,
+        });
     }
 
     pub fn shutdown(&self) {
@@ -339,10 +358,20 @@ impl Node {
         if self.started.swap(true, Ordering::SeqCst) {
             return Ok(());
         }
-        let listener =
-            TcpListener::bind(SocketAddr::new(self.config.bind_addr, self.config.tcp_port))?;
+        let listener = match TcpListener::bind(SocketAddr::new(
+            self.config.bind_addr,
+            self.config.tcp_port,
+        )) {
+            Ok(listener) => listener,
+            Err(error) => {
+                self.record_bind("tcp", self.config.tcp_port, None, Some(error.to_string()));
+                return Err(error.into());
+            }
+        };
         listener.set_nonblocking(true)?;
-        *self.actual_port.lock().unwrap() = listener.local_addr()?.port();
+        let bound = listener.local_addr()?.port();
+        *self.actual_port.lock().unwrap() = bound;
+        self.record_bind("tcp", self.config.tcp_port, Some(bound), None);
         let tls_config = server_config(&self.identity)?;
         {
             let node = self.clone();
@@ -602,6 +631,8 @@ impl Node {
         // Our discovery socket.
         match bind_udp_reuse(DISCOVERY_PORT) {
             Ok(socket) => {
+                let bound = socket.local_addr().ok().map(|addr| addr.port());
+                self.record_bind("udp-discovery", DISCOVERY_PORT, bound, None);
                 for error in join_group(&socket, OUR_MULTICAST_GROUP, &interfaces) {
                     self.diag_error(error);
                 }
@@ -610,11 +641,16 @@ impl Node {
                 let node = self.clone();
                 thread::spawn(move || node.discovery_recv_loop(socket));
             }
-            Err(error) => self.diag_error(format!("discovery UDP bind failed: {error}")),
+            Err(error) => {
+                self.record_bind("udp-discovery", DISCOVERY_PORT, None, Some(error.to_string()));
+                self.diag_error(format!("discovery UDP bind failed: {error}"));
+            }
         }
         // LocalSend compatibility discovery socket.
         match bind_udp_reuse(LOCALSEND_PORT) {
             Ok(socket) => {
+                let bound = socket.local_addr().ok().map(|addr| addr.port());
+                self.record_bind("localsend", LOCALSEND_PORT, bound, None);
                 for error in join_group(&socket, LOCALSEND_MULTICAST_GROUP, &interfaces) {
                     self.diag_error(error);
                 }
@@ -623,11 +659,16 @@ impl Node {
                 let node = self.clone();
                 thread::spawn(move || node.localsend_recv_loop(socket));
             }
-            Err(error) => self.diag_error(format!("LocalSend UDP bind failed: {error}")),
+            Err(error) => {
+                self.record_bind("localsend", LOCALSEND_PORT, None, Some(error.to_string()));
+                self.diag_error(format!("LocalSend UDP bind failed: {error}"));
+            }
         }
         // mDNS socket.
         match bind_udp_reuse(MDNS_PORT) {
             Ok(socket) => {
+                let bound = socket.local_addr().ok().map(|addr| addr.port());
+                self.record_bind("mdns", MDNS_PORT, bound, None);
                 for error in join_group(&socket, Ipv4Addr::new(224, 0, 0, 251), &interfaces) {
                     self.diag_error(error);
                 }
@@ -636,9 +677,12 @@ impl Node {
                 let node = self.clone();
                 thread::spawn(move || node.mdns_recv_loop(socket));
             }
-            Err(error) => self.diag_error(format!(
-                "mDNS UDP bind failed (another mDNS responder may own 5353): {error}"
-            )),
+            Err(error) => {
+                self.record_bind("mdns", MDNS_PORT, None, Some(error.to_string()));
+                self.diag_error(format!(
+                    "mDNS UDP bind failed (another mDNS responder may own 5353): {error}"
+                ));
+            }
         }
     }
 

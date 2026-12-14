@@ -37,7 +37,13 @@ impl NodeHandle {
         // منفذ المستخدم (اختياري): لو مش مضبوط بنسيب الافتراضي زي ما هو
         if let Some(p) = port {
             config.tcp_port = p;
-            config.discovery_tcp_ports = vec![p];
+            // الفحص لازم يجرّب منفذنا **والافتراضي** كمان: الطرف التاني ممكن يكون على
+            // الافتراضي وإحنا على منفذ مخصص، وساعتها فحص TCP عمره ما هيلمسه.
+            let mut ports = vec![p];
+            if p != continuum_send_core::model::DEFAULT_TCP_PORT {
+                ports.push(continuum_send_core::model::DEFAULT_TCP_PORT);
+            }
+            config.discovery_tcp_ports = ports;
         }
         let node = Node::open(config).map_err(FfiError::from_box)?;
         node.start().map_err(FfiError::from_box)?;
