@@ -52,7 +52,18 @@ object QuickShareBle {
     private var ctx: Context? = null
     private var advertiser: QuickShareBleAdvertiser? = null
     private var scanCallback: ScanCallback? = null
-    private var advertising = false
+
+    /**
+     * الإعلان شغال فعلًا دلوقتي — مش «المفتاح مفتوح».
+     *
+     * الفرق مهم لشاشة الاستقبال: المفتاح ممكن يبقى مفتوح والإعلان مش قايم
+     * (صلاحية مسحوبة، بلوتوث مقفول، أو `addLocalService` فشل)، وساعتها شاشة
+     * بتعرض QR على أساس إننا ظاهرين بتكون بتوعد بحاجة مش موجودة. الشاشة تقرا
+     * القيمة دي وتقرر، بدل ما تستنتج من [note].
+     */
+    var advertising by mutableStateOf(false)
+        private set
+
     private var foreground = true
     private var qrOpen = false
 
