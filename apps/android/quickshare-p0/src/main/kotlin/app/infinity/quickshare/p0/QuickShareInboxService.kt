@@ -48,6 +48,24 @@ public class QuickShareInboxService : Service() {
     @Volatile
     private var server: TcpReceiverServer? = null
 
+    /**
+     * مضيف GATT للبلوتوث. بيملكه الخدمة دي وحدها، وبيتقفل قبل المستقبل في
+     * [onDestroy] عشان ما يوصلش نقل جديد لمستقبل بيقفل.
+     */
+    private var bleHost: QuickShareBleHost? = null
+
+    /**
+     * قفل الملكية بين الـIO (فتح المضيف) والـmain (إقفال الخدمة).
+     *
+     * فتح المضيف بيحصل في كوروتين على الـIO، وممكن يخلص بعد `onDestroy`. من غير
+     * القفل ده المضيف بيتفتح بعد ما الخدمة ماتت ويقعد مسك البلوتوث لحد ما العملية
+     * تموت، لأن الاتنين بيكتبوا نفس الحقل من خيوط مختلفة.
+     */
+    private val hostLock = Any()
+
+    /** الخدمة اتقفلت. أي فتح جديد للمضيف بعد كده بيتقفل فورًا. */
+    private var destroyed = false
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -68,11 +86,21 @@ public class QuickShareInboxService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
+        // الملكية بتتاخد هنا مرة واحدة: بعد السطر ده مفيش فتح جديد بيفضل شغال.
+        val hostToStop = synchronized(hostLock) {
+            destroyed = true
+            val current = bleHost
+            bleHost = null
+            current
+        }
         // قفل المفتاح أثناء انتظار موافقة = رفض، مش قبول ولا تعليق.
         val rejected = QuickShareConsentRegistry.rejectAll()
         if (rejected > 0) Log.i(TAG, "رفض $rejected طلب استقبال معلّق بسبب إيقاف الخدمة")
         runCatching { QuickShareConsentNotifier.cancel(this) }
         boundPort = null
+        // المضيف الأول، ثم المستقبل: أي اتصال بلوتوث جاي في اللحظة دي بيتقفل
+        // من غير ما يدخل على مستقبل بيقفل وراه.
+        runCatching { hostToStop?.stop() }
         runCatching { server?.stopBlocking() }
         server = null
         scope.cancel()
@@ -133,7 +161,41 @@ public class QuickShareInboxService : Service() {
         // عشان السجل المعلن يشاور على منفذ شغال فعلاً بدل منفذ النواة (TLS).
         boundPort = bound
         Log.i(TAG, "Quick Share receiver listening on port $bound")
+        startBleHost(receiver)
         watchConnections(receiver)
+    }
+
+    /**
+     * يفتح مضيف GATT اللي بيخلّي إعلان `0xFEF3` قابل للاتصال فعلًا.
+     *
+     * ليه هنا وليس في التطبيق: البلوتوث بيموت مع العملية، والخدمة الأمامية
+     * (`connectedDevice`) هي اللي بتخلي العملية عايشة. وكمان الاتصال اللي
+     * بيوصل من البلوتوث لازم يدخل نفس مستقبل TCP اللي فتحناه فوق — بنمرّره
+     * لـ[acceptConnectedTransport] بالظبط زي أي سوكيت جاي من الشبكة.
+     *
+     * الفشل هنا مش خطأ: لو البلوتوث مقفول أو الصلاحية مش ممنوحة، الاستقبال
+     * على الواي فاي بيفضل شغال زي ما هو، والسبب بيتكتب في اللوج.
+     */
+    private fun startBleHost(receiver: TcpReceiverServer) {
+        val host = QuickShareBleHost(this)
+        val started =
+            host.start(
+                endpointInfo = QuickShareIdentity.endpointInfo(this),
+                acceptTransport = { transport -> receiver.acceptConnectedTransport(transport) },
+            )
+        if (started) {
+            val keep = synchronized(hostLock) {
+                if (destroyed) {
+                    false
+                } else {
+                    bleHost = host
+                    true
+                }
+            }
+            if (!keep) host.stop()
+        } else {
+            host.stop()
+        }
     }
 
     private fun watchConnections(receiver: TcpReceiverServer) {
