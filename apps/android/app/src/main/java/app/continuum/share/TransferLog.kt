@@ -189,7 +189,8 @@ fun TransferLogRow(
             )
             Text(
                 t(if (e.sent) "sentDir" else "recvDir") + " · " +
-                    fmtSize(e.size, lang) + " · " + fmtStamp(e.at, lang, "dd/MM HH:mm") +
+                    // الحجم والوقت معزولين: الأرقام ما بتبدّلش ترتيبها جوه سطر عربي
+                    ltrRun(fmtSize(e.size, lang) + " · " + fmtStamp(e.at, lang, "dd/MM HH:mm")) +
                     (if (e.ok) "" else " · " + t("failed")),
                 color = g.mute,
                 fontSize = 11.5.sp,
