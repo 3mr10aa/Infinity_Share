@@ -700,9 +700,12 @@ fun SettingsTab(
                                     when (val check = validatePort(portDraft, port.toIntOrNull() ?: 53317)) {
                                         is PortCheck.Ok -> {
                                             val r = NodeHolder.applyPort(ctx, check.port, activeTransfers)
+                                            // الهاندل الحيّ اتغيّر في الحالتين: النجاح بيفتح
+                                            // نود جديد، والفشل بيسيب القديم مقفول. من غير
+                                            // النداء ده الواجهة بتفضل ماسكة نود ميّت.
+                                            onNodeChanged()
                                             if (r is PortApply.Applied) {
                                                 port = check.port.toString(); portDialog = false
-                                                onNodeChanged()
                                             } else {
                                                 portMsg = t("portFailed")
                                             }
