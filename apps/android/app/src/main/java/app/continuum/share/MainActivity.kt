@@ -901,6 +901,7 @@ fun Main(
     // المتجهّز للإرسال (مرفوع من تاب الإرسال عشان المسح يستخدمه برضه)
     val staged = remember { mutableStateListOf<SendItem>() }
     val textDraft = remember { mutableStateOf("") }
+    var scanOpen by remember { mutableStateOf(false) }
 
     /** Send staged files/text to the selected device via the real core. */
     fun sendItems(items: List<SendItem>, dev: Device) {
@@ -1010,6 +1011,25 @@ fun Main(
         }
     }
 
+    /** بعد مسح كود الاستقبال: اقتران، وبعدين إرسال المتجهّز لو فيه. بيشتغل من أي تاب. */
+    fun onScanned(b: ScanBundle) {
+        scope.launch {
+            status = t("searching"); statusBad = false
+            when (val r = connectFromScan(node, b)) {
+                is ScanOutcome.Paired -> {
+                    refresh()
+                    if (staged.isNotEmpty() || textDraft.value.isNotBlank() || shared.isNotEmpty()) {
+                        status = ""
+                        sendStaged(r.device)
+                    } else {
+                        status = t("pairedOk") + " · " + t("writeText")
+                    }
+                }
+                else -> { status = t("failed"); statusBad = true }
+            }
+        }
+    }
+
     Column(
         Modifier.fillMaxSize()
             // الحشو من النظام: شريط الحالة + شريط التنقل + النوتش، والمحتوى مش بيتغطّى
@@ -1085,6 +1105,21 @@ fun Main(
             }
         }
 
+        if (scanOpen) {
+            QrScannerDialog(
+                g = g,
+                title = t("scanPairTitle"),
+                hint = t("scanHint"),
+                flashLabel = t("scanFlash"),
+                closeLabel = t("scanClose"),
+                onClose = { scanOpen = false },
+                onResult = { raw ->
+                    val b = parseBundle(raw)
+                    if (b == null) false else { scanOpen = false; onScanned(b); true }
+                }
+            )
+        }
+
         // شريط سفلي زجاجي: عدسة شفافة بتنزلق بين التابات بدل تعبئة ثابتة
         var navPos by remember { mutableStateOf(Offset.Zero) }
         Box(
@@ -1127,8 +1162,10 @@ fun Main(
             }
             val navItems = listOf("send" to "\u21E7", "receive" to "\u21E9", "devices" to "\u25C9", "settings" to "\u2699")
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val itemW = maxWidth / navItems.size
-                val target = itemW * tab
+                // الكاميرا زرار فعل في نص الشريط، مش تاب: العدسة بتفضل على الأربع تابات الحقيقية
+                val camW = 52.dp
+                val itemW = (maxWidth - camW) / navItems.size
+                val target = itemW * tab + (if (tab >= 2) camW else 0.dp)
                 val lensX by animateDpAsState(
                     targetValue = target,
                     animationSpec = spring(dampingRatio = 0.62f, stiffness = 300f),
@@ -1138,6 +1175,12 @@ fun Main(
                 val density = androidx.compose.ui.platform.LocalDensity.current
                 val motionOn = LocalMotion.current
                 val itemPx = with(density) { itemW.toPx() }
+                val camPx = with(density) { camW.toPx() }
+                // موضع العدسة بالبكسل ← رقم التاب (بيتخطى مساحة الكاميرا)
+                fun tabAt(x: Float): Int {
+                    val logical = if (x >= itemPx * 2 + camPx / 2) x - camPx else x
+                    return (logical / itemPx).roundToInt().coerceIn(0, navItems.size - 1)
+                }
                 var lensDragPx by remember { mutableStateOf<Float?>(null) }
                 val restPx = with(density) { lensX.toPx() }
                 // قطرة ماء: تتمدد أثناء الحركة وتلمّ نفسها حوالين الأيقونة والاسم
@@ -1199,28 +1242,35 @@ fun Main(
                                 },
                                 onDrag = { change, delta ->
                                     change.consume()
-                                    val maxX = itemPx * (navItems.size - 1)
+                                    val maxX = itemPx * (navItems.size - 1) + camPx
                                     lensDragPx = ((lensDragPx ?: restPx) + delta.x).coerceIn(0f, maxX)
                                 },
                                 onDragEnd = {
-                                    val idx = (((lensDragPx ?: restPx) / itemPx).roundToInt())
-                                        .coerceIn(0, navItems.size - 1)
+                                    val idx = tabAt(lensDragPx ?: restPx)
                                     lensDragPx = null
                                     tab = idx
                                 },
                                 onDragCancel = { lensDragPx = null }
                             )
                         },
-                    horizontalArrangement = Arrangement.SpaceEvenly
+                    horizontalArrangement = Arrangement.Start
                 ) {
                     navItems.forEachIndexed { i, (key, icon) ->
+                        if (i == 2) {
+                            Box(
+                                Modifier.width(camW).fillMaxHeight()
+                                    .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                        onClickLabel = t("scanPairTitle")) { scanOpen = true },
+                                contentAlignment = Alignment.Center
+                            ) { CameraGlyph(g.mute) }
+                        }
                         val on = tab == i
                         val (nSrc, nPress) = pressScale()
                         val label = t(key)
                         // اسم التاب مش مكتوب تحت الأيقونة: الشريط بقى أيقونات بس.
                         // الاسم لسه موجود لقارئ الشاشة عن طريق onClickLabel.
                         Column(
-                            Modifier.weight(1f).then(nPress).fillMaxHeight()
+                            Modifier.width(itemW).then(nPress).fillMaxHeight()
                                 .padding(horizontal = 2.dp, vertical = 4.dp)
                                 // التاب النشط: حبر أفتح + وزن خط أعلى بس. المستطيل الصغير
                                 // اللي كان جوه الكبسولة اتشال — الكبسولة نفسها زي ما هي
@@ -2130,3 +2180,28 @@ fun DevicesTab(
 }
 
 
+
+/** أيقونة الكاميرا: خطوط رفيعة بنفس لغة أيقونات الشريط (حبر خفيف، بدون تعبئة). */
+@Composable
+fun CameraGlyph(color: Color) {
+    androidx.compose.foundation.Canvas(Modifier.size(22.dp)) {
+        val w = size.width
+        val sw = 1.6.dp.toPx()
+        val st = androidx.compose.ui.graphics.drawscope.Stroke(
+            width = sw,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            join = androidx.compose.ui.graphics.StrokeJoin.Round
+        )
+        drawRoundRect(
+            color, topLeft = Offset(w * 0.06f, w * 0.26f),
+            size = androidx.compose.ui.geometry.Size(w * 0.88f, w * 0.62f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.16f), style = st
+        )
+        val bump = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * 0.32f, w * 0.26f); lineTo(w * 0.40f, w * 0.12f)
+            lineTo(w * 0.60f, w * 0.12f); lineTo(w * 0.68f, w * 0.26f)
+        }
+        drawPath(bump, color, style = st)
+        drawCircle(color, radius = w * 0.20f, center = Offset(w * 0.5f, w * 0.57f), style = st)
+    }
+}
