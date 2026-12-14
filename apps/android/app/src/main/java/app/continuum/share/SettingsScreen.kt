@@ -311,7 +311,6 @@ fun SettingsTab(
     var langMenu by remember { mutableStateOf(false) }
     var showDiag by remember { mutableStateOf(false) }
     var diag by remember { mutableStateOf("") }
-    var shareOk by remember { mutableStateOf(true) }
     var quickShare by remember { mutableStateOf(false) }
     var showSupport by remember { mutableStateOf(false) }
     var pinDigest by remember { mutableStateOf(PinVault.load(ctx)) }
@@ -426,10 +425,6 @@ fun SettingsTab(
 
     LaunchedEffect(Unit) {
         cur = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" }.getOrDefault("")
-        shareOk = runCatching {
-            val i = Intent(Intent.ACTION_SEND).apply { type = "*/*" }
-            ctx.packageManager.queryIntentActivities(i, 0).any { it.activityInfo.packageName == ctx.packageName }
-        }.getOrDefault(false)
         // فحص حضور Quick Share — قبل كده كان intent واحد بـMATCH_DEFAULT_ONLY
         // وبيرجع فاضي على أندرويد 14 رغم إن Quick Share موجود (شوف [quickSharePresent]).
         runCatching { node.setHidden(Prefs.hideDevice(ctx)) }
@@ -582,15 +577,6 @@ fun SettingsTab(
                         Unit
                     }) else null,
                     control = { Chip(g, if (quickShare) t("available") else t("unavailable")) }
-                )
-                SettingRow(
-                    g, t("acceptIncoming"),
-                    control = {
-                        Chip(
-                            g,
-                            if (shareOk) t("on") else t("off")
-                        )
-                    }
                 )
                 SettingDivider(g)
                 SettingRow(
