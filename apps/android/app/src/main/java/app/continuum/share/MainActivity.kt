@@ -157,6 +157,21 @@ class MainActivity : ComponentActivity() {
         runCatching { WifiDirectLink.stop() }
     }
 
+    /**
+     * بعد ما المستخدم يوافق على الصلاحية، التفعيل بيبدأ على طول — مش محتاج يدوس
+     * على المفتاح تاني. (٩ = البلوتوث، ١٠ = Wi-Fi Direct)
+     */
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 9 || requestCode == 10) {
+            runCatching { QuickShareBle.start(this) }
+            runCatching { QuickShareMdns.start(this) }
+            runCatching { WifiDirectLink.start(this, NodeHolder.handle) }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // edge-to-edge: الخلفية بترسم لحد حواف الشاشة الفيزيائية، والمحتوى بس هو اللي بياخد الـinsets

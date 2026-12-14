@@ -1,5 +1,6 @@
 package app.continuum.share
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Image
@@ -164,6 +165,22 @@ fun WifiDirectPeers(
                 else if (p.candidate) Chip(g, t("wdCandidate"))
             }
         }
+    }
+}
+
+/** فتح شاشة صلاحيات التطبيق، أو خدمات الموقع لو المشكلة فيها. */
+fun openWifiDirectSettings(ctx: Context, location: Boolean) {
+    runCatching {
+        val intent = if (location) {
+            Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+        } else {
+            Intent(
+                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", ctx.packageName, null)
+            )
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ctx.startActivity(intent)
     }
 }
 
@@ -506,7 +523,7 @@ fun SettingsTab(
                 SettingRow(
                     g, t("wdToggle"),
                     subtitle = t("wdToggleDesc") +
-                        (if (WifiDirectLink.note.isNotEmpty()) " · " + t(WifiDirectLink.note) else "") +
+                        (if (WifiDirectLink.note.isNotEmpty()) " · " + t(WifiDirectLink.noteTextKey()) else "") +
                         (if (WifiDirectLink.lastError.isNotEmpty()) " · " + WifiDirectLink.lastError else ""),
                     control = {
                         Switch(
@@ -526,6 +543,19 @@ fun SettingsTab(
                         )
                     }
                 )
+                // صلاحية/خدمات موقع ناقصة؟ مفتاح واحد يوديه للمكان الصح بدل رسالة مبهمة
+                if (wifiDirect &&
+                    (WifiDirectLink.note == "wdPermission" || WifiDirectLink.note == "wdLocationOff")
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        ActionButton(g, t("openSettings")) {
+                            openWifiDirectSettings(ctx, WifiDirectLink.note == "wdLocationOff")
+                        }
+                    }
+                }
                 if (wifiDirect) {
                     // سطر المساعدة: اسم جهاز الـP2P بيجي من اسم الجهاز في إعدادات أندرويد
                     Text(

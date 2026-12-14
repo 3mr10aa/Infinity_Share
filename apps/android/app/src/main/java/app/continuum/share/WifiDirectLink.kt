@@ -99,13 +99,44 @@ object WifiDirectLink {
         }
     }
 
+    /**
+     * حدود الصلاحية: من أندرويد ١٣ (API 33) بقى `NEARBY_WIFI_DEVICES`، وقبلها اكتشاف
+     * الواي فاي (Wi-Fi Direct والمسح) بيحتاج **صلاحية الموقع وقت التشغيل**
+     * `ACCESS_FINE_LOCATION` — والمانيفست بيعلنها بـ`maxSdkVersion="32"`.
+     */
+    private const val PERMISSION_SDK = 33
+
     fun permission(): String =
-        if (Build.VERSION.SDK_INT >= 33) Manifest.permission.NEARBY_WIFI_DEVICES
+        if (Build.VERSION.SDK_INT >= PERMISSION_SDK) Manifest.permission.NEARBY_WIFI_DEVICES
         else Manifest.permission.ACCESS_FINE_LOCATION
 
     fun neededPermissions(): Array<String> =
-        if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES)
+        if (Build.VERSION.SDK_INT >= PERMISSION_SDK) arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES)
         else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+
+    /**
+     * على الأندرويد القديم (< ١٣) الصلاحية لوحدها مش كفاية: **خدمات الموقع** نفسها لازم
+     * تكون شغالة، وإلا اكتشاف الأجهزة القريبة بيفشل (وأحيانًا بيرمي `SecurityException`).
+     */
+    fun locationServicesOn(context: Context): Boolean = try {
+        if (Build.VERSION.SDK_INT >= 28) {
+            val lm = context.getSystemService(Context.LOCATION_SERVICE)
+                as? android.location.LocationManager
+            lm?.isLocationEnabled ?: true
+        } else {
+            android.provider.Settings.Secure.getInt(
+                context.contentResolver,
+                android.provider.Settings.Secure.LOCATION_MODE,
+                android.provider.Settings.Secure.LOCATION_MODE_OFF
+            ) != android.provider.Settings.Secure.LOCATION_MODE_OFF
+        }
+    } catch (t: Throwable) {
+        true
+    }
+
+    /** مفتاح نص الحالة: صلاحية الموقع على الأندرويد القديم ليها كلمة مختلفة. */
+    fun noteTextKey(): String =
+        if (note == "wdPermission" && Build.VERSION.SDK_INT < PERMISSION_SDK) "wdPermissionLoc" else note
 
     fun supported(context: Context): Boolean = try {
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_DIRECT) &&
@@ -144,6 +175,11 @@ object WifiDirectLink {
             PackageManager.PERMISSION_GRANTED
         ) {
             note = "wdPermission"
+            return
+        }
+        // قبل أندرويد ١٣: الصلاحية + خدمات الموقع شغالة، وإلا الاكتشاف بيفشل
+        if (Build.VERSION.SDK_INT < PERMISSION_SDK && !locationServicesOn(activity)) {
+            note = "wdLocationOff"
             return
         }
         val mgr = activity.getSystemService(Context.WIFI_P2P_SERVICE) as WifiP2pManager
@@ -456,6 +492,12 @@ object WifiDirectLink {
         lastError = where + ": " + t.javaClass.simpleName +
             (t.message?.let { " — " + it } ?: "")
         runCatching { android.util.Log.e("InfinityWD", "wifidirect " + where, t) }
+        if (t is SecurityException) {
+            // صلاحية مش ممنوحة (أو الموقع مقفول على الأندرويد القديم): حالة واضحة
+            // في الواجهة + زر يفتح شاشة الصلاحيات — مش «اتقفل تلقائيًا»
+            note = "wdPermission"
+            return
+        }
         if (isFatal(where, t)) {
             note = "wdError"
             runCatching { teardown() }
@@ -471,7 +513,6 @@ object WifiDirectLink {
     /** الأخطاء اللي معناها إن الميزة مش ممكن تشتغل على الجهاز ده خالص. */
     private fun isFatal(where: String, t: Throwable): Boolean = when {
         where == "registerReceiver" -> true
-        t is SecurityException -> true
         t is UnsupportedOperationException -> true
         t is ClassCastException -> true
         t is LinkageError -> true
