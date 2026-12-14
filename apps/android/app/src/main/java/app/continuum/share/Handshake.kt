@@ -233,8 +233,8 @@ fun HandshakeTile(
 ) {
     fun t(k: String) = Strings.t(lang, k)
     GlassCard(g, Modifier.fillMaxWidth(), strong = true) {
-        // مش جاهزة: مفيش عنوان «كود اقتران» أصلًا، لأن مفيش كود — السبب والإجراء بس
-        if (!gate.ready) {
+        // مفيش QR (مفيش كود أو مفيش عنوان شبكة ولا P2P جاهز): السبب والإجراء بس
+        if (qr == null) {
             Text(
                 t(gate.noteKey.ifBlank { "off" }), color = g.ink, fontSize = 15.sp,
                 modifier = Modifier.fillMaxWidth()
@@ -269,6 +269,14 @@ fun HandshakeTile(
                 code, color = g.teal, fontSize = 32.sp, fontWeight = FontWeight.Bold,
                 letterSpacing = 8.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
+            )
+        }
+        // الشبكة المحلية كفاية للـQR؛ واي فاي مباشر بيتضاف لما يجهز. لو مش جاهز نقول ليه.
+        if (!gate.ready && gate.noteKey.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                t(gate.noteKey), color = g.mute, fontSize = 12.sp,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
             )
         }
     }

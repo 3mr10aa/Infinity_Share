@@ -1746,8 +1746,15 @@ fun ReceiveTab(
     }
 
     // الحمولة بتتحسب من الحالة كل مرة، والـQR بيتعاد رسمه لما أي جزء منها يتغيّر
-    val payload = Handshake.payload(code, lan, gate.selfAddress, gate.instanceName)
-    val qr = remember(payload) { if (payload.isEmpty()) null else handshakeQr(node, payload) }
+    // الـP2P بيتضاف للحمولة لما يكون جاهز بس؛ الشبكة المحلية لوحدها كفاية للـQR
+    val payload = Handshake.payload(
+        code, lan,
+        if (gate.ready) gate.selfAddress else null,
+        if (gate.ready) gate.instanceName else "",
+    )
+    val qr = remember(payload) {
+        if (payload.isEmpty() || (lan.isEmpty() && !gate.ready)) null else handshakeQr(node, payload)
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
