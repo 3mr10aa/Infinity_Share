@@ -1248,13 +1248,13 @@ fun SendTab(
                 Spacer(Modifier.height(8.dp))
                 val cur = selected
                 if (devices.isEmpty()) {
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(9.dp).clip(CircleShape).background(g.mute.copy(alpha = 0.4f)))
-                        Spacer(Modifier.width(11.dp))
-                        Text(t("devices"), color = g.mute, fontSize = 14.sp)
-                        Spacer(Modifier.weight(1f))
-                        Text("\u21E7", color = g.mute.copy(alpha = 0.6f), fontSize = 14.sp)
-                    }
+                    // مفيش أجهزة: بنقول السبب واللي المفروض يتعمل، بدل صف فاضي فيه
+                    // نقطة رمادية وكلمة «الأجهزة» وسهم — اللي كان بيبان كأن الشيت
+                    // ناقص. نفس نص wdNone الموجود في الإعدادات، من غير أي سترينج جديد.
+                    Text(
+                        t("wdNone"), color = g.mute, fontSize = 14.sp,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                    )
                 } else {
                     var boxW by remember { mutableStateOf(0) }
                     var boxH by remember { mutableStateOf(0) }
