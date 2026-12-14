@@ -358,7 +358,9 @@ object WifiDirectLink {
             try {
                 discover()
                 onPeers()
-                discoverServices()
+                // مفيش اكتشاف خدمات هنا: ده بيشتغل عند الطلب بس (start،
+                // connectToService، والـpoll بتاعه). تشغيله كل تكة كان بضاعف
+                // شغل الراديو عشان شاشة استقبال لسه مش موجودة.
                 main.postDelayed(this, TICK_MS)
             } catch (t: Throwable) {
                 fail("tick", t)

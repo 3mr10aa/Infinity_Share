@@ -32,6 +32,12 @@ pub struct NodeConfig {
     pub accept_localsend: bool,
     pub localsend_pin: Option<String>,
     pub discovery_tcp_ports: Vec<u16>,
+    /// لو المنفذ المطلوب مشغول، نجرّب اللي بعده بدل ما نفشل؟
+    ///
+    /// `false` افتراضيًا و`true` بس في مسار المنفذ الافتراضي (المستخدم ماختارش
+    /// منفذ). منفذ المستخدم المختار **لازم** يفشل بصوت عالي: عليه مبني مسار
+    /// الرجوع في `PortController` ورسالة «المنفذ مشغول».
+    pub allow_port_fallback: bool,
 }
 
 impl NodeConfig {
@@ -47,6 +53,7 @@ impl NodeConfig {
             accept_localsend: false,
             localsend_pin: None,
             discovery_tcp_ports: vec![DEFAULT_TCP_PORT],
+            allow_port_fallback: false,
         }
     }
 }
@@ -354,24 +361,69 @@ impl Node {
         self.shutdown.store(true, Ordering::SeqCst);
     }
 
+    /// كام منفذ بنجرّبهم بعد المطلوب قبل ما نسيب للنظام يدينا منفذ عابر.
+    const PORT_FALLBACK_RANGE: u16 = 20;
+
+    /// فتح مستمع TCP.
+    ///
+    /// المنفذ المطلوب الأول. لو كان مشغول **والمنفذ افتراضي** (المستخدم ماختارش)،
+    /// بنجرّب اللي بعده (٢٠ منفذ) وبعدين منفذ عابر من النظام — عشان نسخة تانية
+    /// شغالة على نفس المنفذ ما تمنعش التطبيق من إنه يقوم. منفذ المستخدم المختار
+    /// بيرجع خطأ زي ما هو، والمنفذ اللي اتفتح فعلًا بيتسجّل في التشخيص
+    /// (requested مقابل bound) وفي الملاحظات.
+    fn bind_listener(&self) -> Result<TcpListener> {
+        let requested = self.config.tcp_port;
+        match TcpListener::bind(SocketAddr::new(self.config.bind_addr, requested)) {
+            Ok(listener) => {
+                let bound = listener.local_addr()?.port();
+                *self.actual_port.lock().unwrap() = bound;
+                self.record_bind("tcp", requested, Some(bound), None);
+                Ok(listener)
+            }
+            Err(error)
+                if error.kind() == std::io::ErrorKind::AddrInUse
+                    && self.config.allow_port_fallback =>
+            {
+                for offset in 1..=Self::PORT_FALLBACK_RANGE {
+                    let port = match requested.checked_add(offset) {
+                        Some(port) if port != 0 => port,
+                        _ => break,
+                    };
+                    if let Ok(listener) =
+                        TcpListener::bind(SocketAddr::new(self.config.bind_addr, port))
+                    {
+                        let bound = listener.local_addr()?.port();
+                        *self.actual_port.lock().unwrap() = bound;
+                        self.record_bind("tcp", requested, Some(bound), None);
+                        self.diag_note(format!(
+                            "المنفذ {requested} كان مشغول — فتحنا {bound}"
+                        ));
+                        return Ok(listener);
+                    }
+                }
+                // آخر حل: منفذ عابر من النظام.
+                let listener = TcpListener::bind(SocketAddr::new(self.config.bind_addr, 0))?;
+                let bound = listener.local_addr()?.port();
+                *self.actual_port.lock().unwrap() = bound;
+                self.record_bind("tcp", requested, Some(bound), None);
+                self.diag_note(format!(
+                    "المنفذ {requested} كان مشغول — فتحنا منفذ عابر {bound}"
+                ));
+                Ok(listener)
+            }
+            Err(error) => {
+                self.record_bind("tcp", requested, None, Some(error.to_string()));
+                Err(error.into())
+            }
+        }
+    }
+
     pub fn start(self: &Arc<Self>) -> Result<()> {
         if self.started.swap(true, Ordering::SeqCst) {
             return Ok(());
         }
-        let listener = match TcpListener::bind(SocketAddr::new(
-            self.config.bind_addr,
-            self.config.tcp_port,
-        )) {
-            Ok(listener) => listener,
-            Err(error) => {
-                self.record_bind("tcp", self.config.tcp_port, None, Some(error.to_string()));
-                return Err(error.into());
-            }
-        };
+        let listener = self.bind_listener()?;
         listener.set_nonblocking(true)?;
-        let bound = listener.local_addr()?.port();
-        *self.actual_port.lock().unwrap() = bound;
-        self.record_bind("tcp", self.config.tcp_port, Some(bound), None);
         let tls_config = server_config(&self.identity)?;
         {
             let node = self.clone();
