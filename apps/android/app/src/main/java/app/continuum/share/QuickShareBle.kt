@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import app.infinity.quickshare.p0.QuickShareIdentity
 import java.security.SecureRandom
 import java.util.UUID
 
@@ -336,16 +337,12 @@ object QuickShareBle {
     /**
      * معرّف الـendpoint: ٤ حروف/أرقام، بيتولّد مرة واحدة ويفضل.
      * mDNS بيعلن نفس المعرّف ده عشان الطرف التاني يربط الإعلانين لجهاز واحد.
+     *
+     * الحقيقة بقت في [QuickShareIdentity] وحده، لأن مضيف GATT في `:quickshare-p0`
+     * محتاج نفس المعرّف. المفاتيح المخزنة زي ما هي (`qsEndpointId`)، فمفيش
+     * تثبيت بيفقد هويته.
      */
-    fun endpointId(context: Context): ByteArray {
-        val stored = prefs(context).getString("qsEndpointId", null)
-        if (stored != null && stored.length == ENDPOINT_ID_LEN) {
-            return stored.toByteArray(Charsets.US_ASCII)
-        }
-        val id = String(CharArray(ENDPOINT_ID_LEN) { ALNUM[random.nextInt(ALNUM.size)] })
-        prefs(context).edit().putString("qsEndpointId", id).apply()
-        return id.toByteArray(Charsets.US_ASCII)
-    }
+    fun endpointId(context: Context): ByteArray = QuickShareIdentity.endpointId(context)
 
     private fun endpointId(): ByteArray {
         val c = ctx ?: return String(CharArray(ENDPOINT_ID_LEN) { ALNUM[random.nextInt(ALNUM.size)] })
@@ -353,16 +350,11 @@ object QuickShareBle {
         return endpointId(c)
     }
 
-    /** نفس الـ١٦ بايت (salt + مفتاح) في البلوتوث وmDNS — هوية واحدة للجهاز. */
-    fun metadata(context: Context): ByteArray {
-        val stored = prefs(context).getString("qsMetadata", null)
-        if (stored != null && stored.length == 32) {
-            return ByteArray(16) { stored.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
-        }
-        val bytes = ByteArray(16).also { random.nextBytes(it) }
-        prefs(context).edit().putString("qsMetadata", hexOf(bytes)).apply()
-        return bytes
-    }
+    /**
+     * نفس الـ١٦ بايت (salt + مفتاح) في البلوتوث وmDNS — هوية واحدة للجهاز.
+     * المصدر [QuickShareIdentity]، والمفتاح المخزن زي ما هو (`qsMetadata`).
+     */
+    fun metadata(context: Context): ByteArray = QuickShareIdentity.metadata(context)
 
     private fun metadata(): ByteArray {
         val c = ctx ?: return ByteArray(16).also { random.nextBytes(it) }
