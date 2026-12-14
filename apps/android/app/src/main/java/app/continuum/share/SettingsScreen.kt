@@ -428,15 +428,11 @@ fun SettingsTab(
             val i = Intent(Intent.ACTION_SEND).apply { type = "*/*" }
             ctx.packageManager.queryIntentActivities(i, 0).any { it.activityInfo.packageName == ctx.packageName }
         }.getOrDefault(false)
-        // الفحص الرسمي من Google Nearby: intent مخصوص لـQuick Share، مش أي معالج مشاركة عام
+        // فحص حضور Quick Share — قبل كده كان intent واحد بـMATCH_DEFAULT_ONLY
+        // وبيرجع فاضي على أندرويد 14 رغم إن Quick Share موجود (شوف [quickSharePresent]).
         runCatching { node.setHidden(Prefs.hideDevice(ctx)) }
         hideDevice = runCatching { node.hidden() }.getOrDefault(Prefs.hideDevice(ctx))
-        quickShare = runCatching {
-            val i = Intent("com.google.android.gms.SHARE_NEARBY")
-            ctx.packageManager.queryIntentActivities(
-                i, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY
-            ).isNotEmpty()
-        }.getOrDefault(false)
+        quickShare = runCatching { quickSharePresent(ctx) }.getOrDefault(false)
         if (UpdPrefs.auto(ctx) && !sideBuild) {
             val r = withContext(Dispatchers.IO) { Updater.check(repo, cur) }
             if (r is Updater.Result.Found) updMsg = t("updFound") + " · " + r.tag
@@ -654,6 +650,10 @@ fun SettingsTab(
                                         androidx.core.app.ActivityCompat.requestPermissions(
                                             act, WifiDirectLink.neededPermissions(), 10
                                         )
+                                        // التشغيل فورًا: الإعدادات بتتعرض جوه نفس النشاط، فمفيش
+                                        // onResume جديد بعد الدوسة — من غير السطر ده المفتاح يتفتح
+                                        // والاكتشاف يفضل واقف لحد ما المستخدم يطلع ويرجع.
+                                        WifiDirectLink.start(act, node)
                                     }
                                 }
                             }
@@ -998,4 +998,41 @@ fun SettingsTab(
             }
         }
     }
+}
+
+/**
+ * هل Quick Share موجود على الجهاز؟
+ *
+ * الفحص القديم كان بيسأل عن `com.google.android.gms.SHARE_NEARBY` بـ
+ * MATCH_DEFAULT_ONLY، وده بيرجّع فاضي على أندرويد 14 (Galaxy A52s) رغم إن
+ * Quick Share موجود وشغال على الجهاز. MATCH_DEFAULT_ONLY بيستبعد أي نشاط من
+ * غير CATEGORY_DEFAULT، وجوجل بقت بتعرض Quick Share من غير الفئة دي.
+ *
+ * ثلاث إشارات، كلها من سلوك النظام مش من اسم مخترع:
+ *  ١) نفس الـintent القديم بفلاجات ٠ (من غير شرط CATEGORY_DEFAULT).
+ *  ٢) نفس الـintent بـMATCH_DEFAULT_ONLY، للأجهزة القديمة اللي كان الفحص شغال عليها.
+ *  ٣) هدف مشاركة من حزمة خدمات جوجل نفسها: لو GMS بتسجّل نشاط مشاركة، يبقى
+ *     Nearby/Quick Share جزء منها على الجهاز ده.
+ *
+ * النتيجة الخام بتتسجل في اللوج (tag `InfinityQS`) عشان لو التلاتة رجعوا فاضي
+ * نبقى عارفين بالظبط إيه اللي شفناه على الجهاز ده، بدل التخمين.
+ */
+fun quickSharePresent(ctx: Context): Boolean {
+    val pm = ctx.packageManager
+    val action = Intent("com.google.android.gms.SHARE_NEARBY")
+    val relaxed = runCatching { pm.queryIntentActivities(action, 0) }.getOrDefault(emptyList())
+    val defaultOnly = runCatching {
+        pm.queryIntentActivities(action, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+    }.getOrDefault(emptyList())
+    val gmsShareTarget = runCatching {
+        pm.queryIntentActivities(Intent(Intent.ACTION_SEND).apply { type = "image/*" }, 0)
+            .any { it.activityInfo?.packageName == "com.google.android.gms" }
+    }.getOrDefault(false)
+    val present = relaxed.isNotEmpty() || defaultOnly.isNotEmpty() || gmsShareTarget
+    android.util.Log.i(
+        "InfinityQS",
+        "quickShare present=$present relaxed=${relaxed.size} defaultOnly=${defaultOnly.size} " +
+            "gmsShareTarget=$gmsShareTarget",
+    )
+    return present
 }

@@ -825,7 +825,7 @@ fun Main(
         while (true) {
             runCatching {
                 val list = withContext(Dispatchers.IO) { parseDevices(node.devicesJson()) }
-                devices = list
+                devices = withP2pPeers(list)
                 val s = withContext(Dispatchers.IO) { node.pairingSasJson() }
                 sas = if (s.isBlank() || s == "null") null else JSONObject(s)
                 if (devError.isNotEmpty()) devError = ""
@@ -839,7 +839,7 @@ fun Main(
             status = t("searching")
             runCatching {
                 val r = withContext(Dispatchers.IO) { JSONObject(node.refreshJson(2500uL)) }
-                r.optJSONArray("devices")?.let { devices = parseDevices(it.toString()) }
+                r.optJSONArray("devices")?.let { devices = withP2pPeers(parseDevices(it.toString())) }
                 status = ""
             }.onFailure { status = it.message ?: "" }
         }
@@ -849,6 +849,35 @@ fun Main(
     fun sendItems(items: List<SendItem>, to: Device? = null) {
         val dev = to ?: selected
         if (dev == null || dev.sendTarget == null) { status = t("chooseDevice"); return }
+        // جهاز اتشاف بالواي فاي مباشر: مفيش هدف جاهز. بنوصل الأول، ونتحقق إنه
+        // جهاز من تطبيقنا، وبعدين نبعت لجهاز النواة اللي ظهر على نفس العنوان.
+        val p2p = dev.p2pAddress
+        if (p2p != null) {
+            status = t("wdConnecting")
+            WifiDirectLink.connectAndAwait(p2p) { go ->
+                if (go == null) {
+                    status = t("wdFailed")
+                } else {
+                    scope.launch {
+                        status = t("wdChecking")
+                        val linked = withContext(Dispatchers.IO) {
+                            runCatching {
+                                parseDevices(node.devicesJson()).firstOrNull { d ->
+                                    d.endpoints.any { it.substringBeforeLast(':') == go }
+                                }
+                            }.getOrNull()
+                        }
+                        if (linked == null) {
+                            status = t("wdNotInfinity")
+                        } else {
+                            status = ""
+                            sendItems(items, linked)
+                        }
+                    }
+                }
+            }
+            return
+        }
         val target = dev.sendTarget!!
         items.forEach { item ->
             val job = addJob(TransferLog.prettyName(item.name))
@@ -1114,6 +1143,54 @@ sealed class SendItem(val name: String) {
     ) : SendItem(file.name)
     class Text(val text: String, val clipboard: Boolean = false) :
         SendItem(text.take(40))
+}
+
+/**
+ * يضيف أجهزة Wi-Fi Direct المتاحة على قايمة أجهزة النواة.
+ *
+ * ده كان الخلل بالظبط: النظام بيشوف الأجهزة (شاشة الواي فاي مباشر بتاعة أندرويد
+ * فيها الجهاز التاني)، و[WifiDirectLink.peers] فيها الأجهزة فعلًا، بس القايمة دي
+ * مكانتش بتوصل لشيت الإرسال خالص — كانت بتتعرض في الإعدادات وبس، والشيت بيقرا
+ * من `node.devicesJson()` لوحده.
+ *
+ * القاعدة: أجهزة النواة زي ما هي، وأي جهاز P2P متاح ولسه مالوش جهاز نواة
+ * بيتضاف كصف. الجهاز اللي اتربطنا بيه بيتشال من صفوف P2P بعد نجاح التحقق، عشان
+ * ما يبقاش لنفس الجهاز صفّين. وطالما فيه جهاز نواة على عنوان الطرف التاني في
+ * المجموعة، صفوف P2P بتتشال كلها — نفس الجهاز مش يتكرر.
+ */
+fun withP2pPeers(core: List<Device>): List<Device> {
+    val peers = runCatching { WifiDirectLink.peers }.getOrDefault(emptyList())
+    if (peers.isEmpty()) return core
+    val linked = WifiDirectLink.linkedPeerAddress
+    // مش بنقارن MAC (عنوان peer) بـIP (عنوان جهاز النواة) — مفيش تحويل بينهم في
+    // أندرويد من غير اتصال. بنسأل النواة على عنوان الـowner بدل كده: إحنا كـclient
+    // الطرف التاني في المجموعة هو الـowner، فلو فيه جهاز نواة على العنوان ده
+    // يبقى هو نفسه والصفوف دي زيادة. ولما نكون إحنا الـowner مبنبتديش إحنا
+    // أصلًا، فالصفوف دي مش بتوصل لحاجة طالما المجموعة قايمة.
+    val ownerAddress = WifiDirectLink.groupOwnerAddress
+    val ownerInCore =
+        ownerAddress != null &&
+            core.any { device -> device.endpoints.any { it.substringBeforeLast(':', it) == ownerAddress } }
+    val ownerWaiting = WifiDirectLink.groupFormed && WifiDirectLink.isGroupOwner
+    val peersToShow =
+        if (ownerWaiting || (ownerInCore && !WifiDirectLink.isGroupOwner)) emptyList() else peers
+    val rows =
+        peersToShow
+            .filter { it.available && it.address.isNotBlank() && it.address != linked }
+            .map { peer ->
+                Device(
+                    deviceId = Device.P2P_TARGET_PREFIX + peer.address,
+                    alias = peer.name.ifBlank { peer.address },
+                    presence = "nearby-unpaired",
+                    paired = false,
+                    endpoints = emptyList(),
+                    lastSeen = null,
+                    via = "wifidirect",
+                    localsend = false,
+                    p2pAddress = peer.address,
+                )
+            }
+    return if (rows.isEmpty()) core else core + rows
 }
 
 fun presenceText(lang: String, d: Device): String {

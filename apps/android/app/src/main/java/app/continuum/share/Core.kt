@@ -118,13 +118,32 @@ object NodeHolder {
 data class Device(
     val deviceId: String, val alias: String, val presence: String,
     val paired: Boolean, val endpoints: List<String>, val lastSeen: Long?,
-    val via: String?, val localsend: Boolean
+    val via: String?, val localsend: Boolean,
+    /**
+     * عنوان Wi-Fi Direct لو الجهاز ده اتشاف من مسح P2P ولسه مش جهاز نواة.
+     * `null` في كل الأجهزة اللي بتيجي من النواة.
+     */
+    val p2pAddress: String? = null,
 ) {
     val endpoint: String? get() = endpoints.firstOrNull()
+
+    /**
+     * هدف الإرسال:
+     *  - جهاز P2P: بادئة [P2P_TARGET_PREFIX] + العنوان. مش هدف جاهز — لازم
+     *    اتصال وتحقق الأول، واللي بيقرا القيمة دي بيفصلها بنفسه قبل الإرسال.
+     *  - مربوط: معرّف الجهاز زي ما هو.
+     *  - LocalSend: `ls:<endpoint>`.
+     */
     val sendTarget: String? get() = when {
+        p2pAddress != null -> P2P_TARGET_PREFIX + p2pAddress
         paired -> deviceId
         localsend -> endpoint?.let { "ls:$it" }
         else -> null
+    }
+
+    companion object {
+        /** بادئة هدف الإرسال لجهاز اتشاف بـWi-Fi Direct. */
+        const val P2P_TARGET_PREFIX = "p2p:"
     }
 }
 
