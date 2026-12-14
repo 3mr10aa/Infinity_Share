@@ -158,10 +158,11 @@ class PortControllerTest {
         assertEquals(53317, f.saved)
     }
 
-    @Test fun failure_on_both_ports_still_reports_and_keeps_previous_saved() {
+    @Test fun failure_on_both_ports_reports_node_stopped_and_keeps_previous_saved() {
         val f = Fake(busyPorts = mutableSetOf<Int?>(53318, 53317))
         val r = f.controller.apply(53318, activeTransfers = false)
-        assertTrue(r is PortApply.Reverted)
+        // الاتنين فشلوا: مفيش نود شغال، فالحالة لازم تكون Failed مش Reverted
+        assertTrue(r is PortApply.Failed)
         assertEquals(listOf<Int?>(53318, 53317), f.booted)
         assertEquals(53317, f.saved)
     }

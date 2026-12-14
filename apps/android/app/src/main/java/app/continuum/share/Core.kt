@@ -544,6 +544,12 @@ sealed class PortApply {
     data class Applied(val port: Int?) : PortApply()
     data class Reverted(val previous: Int?, val error: String) : PortApply()
     data class Blocked(val reason: String) : PortApply()
+
+    /**
+     * المنفذ الجديد فشل **والرجوع للقديم فشل كمان**: مفيش نود شغال دلوقتي.
+     * ده مش «المنفذ فشل» — ده المحرّك واقف، والواجهة لازم تقول كده.
+     */
+    data class Failed(val previous: Int?, val error: String) : PortApply()
 }
 
 /**
@@ -569,6 +575,6 @@ class PortController(
         val rolled = boot(currentPort)
         save(currentPort)
         if (rolled.isSuccess) return PortApply.Reverted(currentPort, reason)
-        return PortApply.Reverted(currentPort, reason)
+        return PortApply.Failed(currentPort, rolled.exceptionOrNull()?.message ?: reason)
     }
 }

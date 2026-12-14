@@ -704,10 +704,14 @@ fun SettingsTab(
                                             // نود جديد، والفشل بيسيب القديم مقفول. من غير
                                             // النداء ده الواجهة بتفضل ماسكة نود ميّت.
                                             onNodeChanged()
-                                            if (r is PortApply.Applied) {
-                                                port = check.port.toString(); portDialog = false
-                                            } else {
-                                                portMsg = t("portFailed")
+                                            when (r) {
+                                                is PortApply.Applied -> {
+                                                    port = check.port.toString(); portDialog = false
+                                                }
+                                                // الرجوع للقديم فشل كمان: المحرّك واقف،
+                                                // ورسالة «المنفذ مشغول» هتكون كدبة هنا.
+                                                is PortApply.Failed -> portMsg = t("portNodeStopped")
+                                                else -> portMsg = t("portFailed")
                                             }
                                         }
                                         PortCheck.Unchanged -> portDialog = false
