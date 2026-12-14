@@ -335,6 +335,8 @@ fun SettingsTab(
     var motion by remember { mutableStateOf(Prefs.motion(ctx)) }
     // إخفاء الجهاز: بيقرا الحالة من النواة نفسها، والتغيير بيمر على النواة مش على التفضيلات
     var hideDevice by remember { mutableStateOf(Prefs.hideDevice(ctx)) }
+    // فشل تبديل «إخفاء الجهاز» بيتكتب في سطر الصف بدل ما يضيع
+    var hideNote by remember { mutableStateOf("") }
     var receiveBg by remember { mutableStateOf(Prefs.receiveBg(ctx)) }
     // Quick Share — مفتاح واحد بيشغّل تلاتة مع بعض: إعلان BLE، سجل mDNS،
     // ومستقبل Quick Share نفسه. مقفول افتراضيًا، وبيفضل شغال لحد ما المستخدم يقفله.
@@ -694,14 +696,21 @@ fun SettingsTab(
                 // ومفيش مفتاح بيدّعي وظيفة مش موجودة
 
                 SettingRow(
-                    g, t("hideDevice"),
+                    g, t("hideDevice"), subtitle = hideNote,
                     control = {
                         Switch(
                             checked = hideDevice,
                             onCheckedChange = { v ->
                                 hideDevice = v
                                 Prefs.setHideDevice(ctx, v)
-                                scope.launch { withContext(Dispatchers.IO) { node.setHidden(v) } }
+                                scope.launch {
+                                    // النواة ممكن تكون ماتت: أي استثناء بيتحوّل لسطر،
+                                    // وعمره ما بيطلع من الكوروتين ويقفل التركيب
+                                    val r = runCatching {
+                                        withContext(Dispatchers.IO) { node.setHidden(v) }
+                                    }
+                                    hideNote = if (r.isSuccess) "" else t("failed")
+                                }
                             }
                         )
                     }
