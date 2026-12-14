@@ -12,6 +12,9 @@ import java.io.RandomAccessFile
 import java.nio.channels.SeekableByteChannel
 import java.util.concurrent.ConcurrentHashMap
 
+/** أقصى عدد محاولات لحجز اسم فاضي قبل ما نستسلم ونرجّع فشل. */
+private const val MAX_NAME_ATTEMPTS = 1000
+
 /**
  * تنفيذ [FileDestinationFactory] بيستقبل ملفات Quick Share جوه inbox بتاع Infinity.
  *
@@ -22,7 +25,9 @@ import java.util.concurrent.ConcurrentHashMap
 public class InboxDestinationFactory(
     private val inboxDir: File,
 ) : FileDestinationFactory {
-    private data class Pending(val part: File, val target: File)
+    // بنحتفظ بالاسم المطلوب بس. الاسم النهائي بيتحجز وقت الاكتمال، مش وقت
+    // الفتح: أي اسم بنختاره بدري ممكن يتاخد قبل ما النقل يخلص.
+    private data class Pending(val part: File, val name: String)
 
     private val pending = ConcurrentHashMap<Long, Pending>()
 
@@ -30,8 +35,7 @@ public class InboxDestinationFactory(
         inboxDir.mkdirs()
         val safeName = sanitize(header.fileName.ifEmpty { "quickshare-file" })
         val part = File(inboxDir, ".quickshare-${header.id}-$safeName.part")
-        val target = uniqueTarget(safeName)
-        pending[header.id] = Pending(part, target)
+        pending[header.id] = Pending(part, safeName)
         val randomAccess = RandomAccessFile(part, "rw")
         randomAccess.setLength(0)
         return randomAccess.channel
@@ -39,10 +43,21 @@ public class InboxDestinationFactory(
 
     override fun commit(payloadId: Long): Boolean {
         val entry = pending.remove(payloadId) ?: return false
-        return runCatching {
-            if (entry.target.exists()) entry.target.delete()
-            entry.part.renameTo(entry.target)
-        }.getOrDefault(false)
+        // بنحجز الاسم الأول (ذرّيًا)، وبعدها بنعمل rename على البلاسهولدر بتاعنا.
+        // من غير الحجز ده، `renameTo` بيستبدل أي ملف بنفس الاسم اتعمل في الفترة
+        // بين اختيار الاسم والـrename — يعني نفس الحذف اللي بنمنعه، بس مستتر.
+        val reserved = runCatching { reserveTarget(entry.name) }.getOrNull()
+        if (reserved == null) {
+            runCatching { entry.part.delete() }
+            return false
+        }
+        val renamed = runCatching { entry.part.renameTo(reserved) }.getOrDefault(false)
+        if (!renamed) {
+            // البلاسهولدر ده بتاعنا إحنا — مسحه مش مسح لملف مستخدم.
+            runCatching { reserved.delete() }
+            runCatching { entry.part.delete() }
+        }
+        return renamed
     }
 
     override fun abort(payloadId: Long): Boolean {
@@ -56,18 +71,25 @@ public class InboxDestinationFactory(
         return entries.count { entry -> runCatching { entry.part.delete() }.getOrDefault(false) }
     }
 
-    private fun uniqueTarget(name: String): File {
-        var candidate = File(inboxDir, name)
-        if (!candidate.exists()) return candidate
+    /**
+     * بيحجز اسم فاضي بالذرّية ويرجّع الملف المحجوز، أو null لو مقدرش.
+     *
+     * `createNewFile()` هي `O_CREAT|O_EXCL`: بترجّع false لو الاسم موجود، فمفيش
+     * لحظة بين «شوفت الاسم فاضي» و«خدته». الملف اللي بترجّعه بيتكتب باسم الوجهة
+     * النهائي (صفر بايت) لحد ما الـrename ياخده، ومصيره يتمسح أو يتحوّل لملف
+     * كامل في نفس اللحظة.
+     */
+    private fun reserveTarget(name: String): File? {
         val dot = name.lastIndexOf('.')
         val base = if (dot > 0) name.substring(0, dot) else name
         val extension = if (dot > 0) name.substring(dot) else ""
-        var index = 1
-        while (candidate.exists()) {
-            candidate = File(inboxDir, "$base ($index)$extension")
+        var index = 0
+        while (index < MAX_NAME_ATTEMPTS) {
+            val candidate = File(inboxDir, if (index == 0) name else "$base ($index)$extension")
+            if (runCatching { candidate.createNewFile() }.getOrDefault(false)) return candidate
             index += 1
         }
-        return candidate
+        return null
     }
 
     private fun sanitize(name: String): String {
