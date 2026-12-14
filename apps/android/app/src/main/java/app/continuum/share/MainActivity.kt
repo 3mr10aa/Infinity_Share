@@ -1644,8 +1644,8 @@ fun ReceiveTab(g: Glass, lang: String, node: NodeHandle) {
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                InboxSaver.fmtBytes(f.size, lang) + " · " +
-                                    fmtStamp(f.at, lang, "dd/MM HH:mm"),
+                                ltrRun(InboxSaver.fmtBytes(f.size, lang) + " · " +
+                                    fmtStamp(f.at, lang, "dd/MM HH:mm")),
                                 color = g.mute, fontSize = 11.5.sp,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis
                             )

@@ -284,6 +284,9 @@ fun fmtSize(n: Long, lang: String = "en"): String {
 fun fmtStamp(ts: Long, lang: String, pattern: String): String =
     SimpleDateFormat(pattern, loc(lang)).format(Date(ts))
 
+/** عزل اتجاهي: الحجم والتاريخ بيتقروا شمال-يمين جوه سطر عربي، والأرقام ما بتتبدّلش. */
+fun ltrRun(s: String): String = "\u2068" + s + "\u2069"
+
 fun fileUri(ctx: Context, file: File): Uri =
     FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
 
