@@ -791,6 +791,8 @@ fun Main(
     var devices by remember { mutableStateOf<List<Device>>(emptyList()) }
     var selectedId by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf("") }
+    // الحالة دي خطأ ولا «بندوّر»؟ اللون بيفرق، مش النص بس
+    var statusBad by remember { mutableStateOf(false) }
     var jobs by remember { mutableStateOf<List<Job>>(emptyList()) }
     var sas by remember { mutableStateOf<JSONObject?>(null) }
     var alias by remember { mutableStateOf(runCatching { node.alias() }.getOrDefault("")) }
@@ -837,11 +839,12 @@ fun Main(
     fun refresh() {
         scope.launch {
             status = t("searching")
+            statusBad = false
             runCatching {
                 val r = withContext(Dispatchers.IO) { JSONObject(node.refreshJson(2500uL)) }
                 r.optJSONArray("devices")?.let { devices = withP2pPeers(parseDevices(it.toString())) }
                 status = ""
-            }.onFailure { status = it.message ?: "" }
+            }.onFailure { status = it.message ?: t("failed"); statusBad = true }
         }
     }
 
@@ -942,7 +945,10 @@ fun Main(
         
         if (status.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
-            Text(status, color = g.mute, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp))
+            Text(
+                status, color = if (statusBad) g.rose else g.mute,
+                fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp)
+            )
         }
 
         var refreshing by remember { mutableStateOf(false) }
