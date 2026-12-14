@@ -42,6 +42,9 @@ object TransferLog {
     private const val KEY = "transferLog"
     private const val MAX = 50
 
+    /** بداية الجلسة الحالية: الشاشة ما بتعرضش حاجة أقدم منها. */
+    val sessionStart: Long = System.currentTimeMillis()
+
     data class Entry(
         val id: Long,
         val name: String,

@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.clip
@@ -292,7 +293,8 @@ sealed class SharedItem {
 
 data class Job(
     val id: Long, val name: String, var status: String,
-    var progress: Float? = null, var detail: String = ""
+    var progress: Float? = null, var detail: String = "",
+    val startedAt: Long = System.currentTimeMillis(), var endedAt: Long = 0L
 )
 
 // ---- Amr's layered frosted-glass palette (dark + light) ----
@@ -967,6 +969,7 @@ fun Main(
                     }
                     // مفيش جوب يفضل «جارٍ» للأبد: أي خروج — نجاح أو فشل أو إلغاء — بيقفل الحالة
                     if (job.status == "running") job.status = "error"
+                    job.endedAt = System.currentTimeMillis()
                     updateJob(job)
                     // السجل: الاسم اللي المستخدم شافه، والحجم، والاتجاه، والحالة
                     TransferLog.add(
@@ -1608,11 +1611,25 @@ fun SendTab(
             }
                 }
                 "jobs" -> if (jobs.isNotEmpty() || TransferLog.entries.isNotEmpty()) item(key = "jobs") {
+            // الشاشة بتعرض جلسة النهاردة بس: أي تحويل بيخفت ويختفي بعد حوالي ٥ دقايق.
+            // السجل الكامل المحفوظ في الشيت اللي بيفتح من «سجل».
+            var now by remember { mutableStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(Unit) { while (true) { delay(15_000); now = System.currentTimeMillis() } }
+            val fadeMs = 300_000L
+            fun alphaOf(ageMs: Long) = if (ageMs < fadeMs - 60_000L) 1f else ((fadeMs - ageMs) / 60_000f).coerceIn(0f, 1f)
+            val liveJobs = jobs.filter { it.status == "running" || (it.endedAt > 0 && now - it.endedAt < fadeMs) }
+            val recentRecv = TransferLog.entries.filter { !it.sent && it.at >= TransferLog.sessionStart && now - it.at < fadeMs }
             GlassCard(g, Modifier.fillMaxWidth(), onDragEnd = { dy -> moveCardTo("jobs", dy) }, onMeasured = { sz -> cardHeights["jobs"] = sz.height }) {
-                Text(t("jobs"), color = g.ink, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(t("jobs"), color = g.ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    if (TransferLog.entries.isNotEmpty()) Text(
+                        t("historyShort"), color = g.cyan, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable { historyOpen = true }.padding(horizontal = 6.dp, vertical = 4.dp)
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
-                jobs.take(12).forEach { job ->
-                    Column(Modifier.padding(vertical = 5.dp)) {
+                liveJobs.take(12).forEach { job ->
+                    Column(Modifier.padding(vertical = 5.dp).alpha(if (job.endedAt > 0) alphaOf(now - job.endedAt) else 1f)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(job.name, color = g.ink, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -1642,15 +1659,31 @@ fun SendTab(
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                // سجل التحويلات المكتملة — بيفضل بعد ما التطبيق يقفل
-                TransferLogSection(g, lang, TransferLog.entries) { id ->
-                    TransferLog.remove(ctx, id)
+                recentRecv.forEach { e ->
+                    Box(Modifier.alpha(alphaOf(now - e.at))) {
+                        TransferLogRow(g, lang, e) { TransferLog.remove(ctx, e.id) }
+                    }
                 }
             }
                 }
             }
         }
         item { Spacer(Modifier.height(4.dp)) }
+    }
+
+    if (historyOpen) {
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { historyOpen = false }) {
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.padding(horizontal = 18.dp)) {
+                item {
+                    Text(t("history"), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Spacer(Modifier.height(6.dp))
+                }
+                items(TransferLog.entries, key = { it.id }) { e ->
+                    TransferLogRow(g, lang, e) { TransferLog.remove(ctx, e.id) }
+                }
+                item { Spacer(Modifier.height(28.dp)) }
+            }
+        }
     }
 }
 
