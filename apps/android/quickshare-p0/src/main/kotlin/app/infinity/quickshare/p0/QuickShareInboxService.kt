@@ -20,6 +20,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import dev.bluehouse.bada.protocol.connection.InboundConnection
 import dev.bluehouse.bada.protocol.connection.InboundConnectionState
+import dev.bluehouse.bada.protocol.connection.TransferItem
 import dev.bluehouse.bada.protocol.connection.TransferMetadata
 import dev.bluehouse.bada.protocol.server.TcpReceiverServer
 import kotlinx.coroutines.CoroutineScope
@@ -207,14 +208,57 @@ public class QuickShareInboxService : Service() {
         scope.launch {
             receiver.activeConnections.collect { connection ->
                 scope.launch {
+                    // الميتاداتا بتتحفظ من لحظة طلب الموافقة، عشان لو النقل فشل
+                    // بعدها يبقى عندنا اسم الملف وحجمه نكتبهم في السجل والإشعار.
+                    var metadata: TransferMetadata? = null
                     connection.state.collect { state ->
-                        if (state is InboundConnectionState.WaitingForUserConsent) {
-                            requestConsent(connection, state.metadata)
+                        when (state) {
+                            is InboundConnectionState.WaitingForUserConsent -> {
+                                metadata = state.metadata
+                                requestConsent(connection, state.metadata)
+                            }
+                            is InboundConnectionState.Failed -> reportFailure(metadata, state.reason)
+                            else -> Unit
                         }
                     }
                 }
             }
         }
+    }
+
+    /**
+     * استقبال Quick Share فشل بعد الموافقة: قبل كده كان بيسيب أثر صفر — لا إشعار
+     * ولا صف في السجل، فالملف يختفي من غير ما حد يعرف ليه. هنا: السبب في اللوج،
+     * صف فاشل في سجل التحويلات عبر [onReceiveFailed] (التطبيق بيوصّله)، وإشعار واحد.
+     */
+    private fun reportFailure(metadata: TransferMetadata?, reason: String?) {
+        val name = (metadata?.items?.firstOrNull() as? TransferItem.File)?.name ?: "Quick Share"
+        val size = metadata?.totalSize ?: 0L
+        Log.w(TAG, "استقبال Quick Share فشل ($name، $size بايت): ${reason ?: "من غير سبب"}")
+        runCatching { onReceiveFailed?.invoke(name, size) }
+        runCatching { notifyFailure(name) }
+    }
+
+    /** إشعار فشل الاستقبال — نص واحد واضح، والضغط بيفتح التطبيق. */
+    private fun notifyFailure(name: String) {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        manager.createNotificationChannel(
+            NotificationChannel(FAILED_CHANNEL_ID, FAILED_CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT),
+        )
+        val open = packageManager.getLaunchIntentForPackage(packageName)?.let { intent ->
+            PendingIntent.getActivity(
+                this, 0, intent, PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+        val builder = NotificationCompat.Builder(this, FAILED_CHANNEL_ID)
+            .setContentTitle("Quick Share")
+            .setContentText(FAILED_TEXT)
+            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+        if (name.isNotBlank() && name != "Quick Share") builder.setSubText(name)
+        if (open != null) builder.setContentIntent(open)
+        manager.notify(FAILED_NOTIFICATION_ID, builder.build())
     }
 
     /**
@@ -252,6 +296,18 @@ public class QuickShareInboxService : Service() {
         private const val NOTIFICATION_TEXT =
             "مستقبل Quick Share شغال — بيفضل شغال لحد ما تقفله من الزرار ده"
         private const val NOTIFICATION_ID = 7710
+        private const val FAILED_NOTIFICATION_ID = 7712
+        private const val FAILED_CHANNEL_ID = "quickshare-failed"
+        private const val FAILED_CHANNEL_NAME = "Quick Share"
+        // نص عربي زي باقي إشعارات الموديول ده (مفيش Strings هنا: الموديول مش شايف :app).
+        private const val FAILED_TEXT = "الاستقبال فشل — الملف ما وصلش"
+
+        /**
+         * جسر للسجل: التطبيق بيحط هنا دالة بتكتب صف فاشل في سجل التحويلات
+         * (TransferLog في :app). الموديول مش شايف :app، فالجسر في اتجاه واحد.
+         */
+        @Volatile
+        public var onReceiveFailed: ((name: String, size: Long) -> Unit)? = null
 
         /**
          * منفذ مستقبل Quick Share الحالي، أو null لو الخدمة مش شغالة.

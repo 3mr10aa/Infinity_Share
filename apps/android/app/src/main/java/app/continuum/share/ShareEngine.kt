@@ -83,6 +83,13 @@ object ShareEngine {
             reconcile()
             return
         }
+        // استقبال Quick Share اللي بيفشل بعد الموافقة لازم يسيب أثر: صف فاشل في
+        // سجل التحويلات. الموديول مش شايف :app، فالجسر دالة بيحطها التطبيق هنا.
+        runCatching {
+            QuickShareInboxService.onReceiveFailed = { name, size ->
+                TransferLog.add(c, name, size, sent = false, ok = false)
+            }
+        }
         running = true
         note = ""
         reconcile()
