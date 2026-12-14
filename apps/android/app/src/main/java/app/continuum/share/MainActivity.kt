@@ -831,7 +831,7 @@ fun Main(
                 val s = withContext(Dispatchers.IO) { node.pairingSasJson() }
                 sas = if (s.isBlank() || s == "null") null else JSONObject(s)
                 if (devError.isNotEmpty()) devError = ""
-            }.onFailure { devError = it.message ?: it.toString() }
+            }.onFailure { devError = whyOf(it, lang) }
             delay(3000)
         }
     }
@@ -844,7 +844,7 @@ fun Main(
                 val r = withContext(Dispatchers.IO) { JSONObject(node.refreshJson(2500uL)) }
                 r.optJSONArray("devices")?.let { devices = withP2pPeers(parseDevices(it.toString())) }
                 status = ""
-            }.onFailure { status = it.message ?: t("failed"); statusBad = true }
+            }.onFailure { status = whyOf(it, lang); statusBad = true }
         }
     }
 
@@ -912,7 +912,7 @@ fun Main(
                         job.status = "done"; job.progress = 1f
                         status = t("done") + ": " + item.name
                     } catch (e: Exception) {
-                        job.status = "error"; job.detail = e.message ?: ""
+                        job.status = "error"; job.detail = whyOf(e, lang)
                     }
                     // مفيش جوب يفضل «جارٍ» للأبد: أي خروج — نجاح أو فشل أو إلغاء — بيقفل الحالة
                     if (job.status == "running") job.status = "error"
