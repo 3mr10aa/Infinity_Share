@@ -1155,14 +1155,27 @@ sealed class SendItem(val name: String) {
  *
  * القاعدة: أجهزة النواة زي ما هي، وأي جهاز P2P متاح ولسه مالوش جهاز نواة
  * بيتضاف كصف. الجهاز اللي اتربطنا بيه بيتشال من صفوف P2P بعد نجاح التحقق، عشان
- * ما يبقاش لنفس الجهاز صفّين.
+ * ما يبقاش لنفس الجهاز صفّين. وطالما فيه جهاز نواة على عنوان الطرف التاني في
+ * المجموعة، صفوف P2P بتتشال كلها — نفس الجهاز مش يتكرر.
  */
 fun withP2pPeers(core: List<Device>): List<Device> {
     val peers = runCatching { WifiDirectLink.peers }.getOrDefault(emptyList())
     if (peers.isEmpty()) return core
     val linked = WifiDirectLink.linkedPeerAddress
+    // مش بنقارن MAC (عنوان peer) بـIP (عنوان جهاز النواة) — مفيش تحويل بينهم في
+    // أندرويد من غير اتصال. بنسأل النواة على عنوان الـowner بدل كده: إحنا كـclient
+    // الطرف التاني في المجموعة هو الـowner، فلو فيه جهاز نواة على العنوان ده
+    // يبقى هو نفسه والصفوف دي زيادة. ولما نكون إحنا الـowner مبنبتديش إحنا
+    // أصلًا، فالصفوف دي مش بتوصل لحاجة طالما المجموعة قايمة.
+    val ownerAddress = WifiDirectLink.groupOwnerAddress
+    val ownerInCore =
+        ownerAddress != null &&
+            core.any { device -> device.endpoints.any { it.substringBeforeLast(':', it) == ownerAddress } }
+    val ownerWaiting = WifiDirectLink.groupFormed && WifiDirectLink.isGroupOwner
+    val peersToShow =
+        if (ownerWaiting || (ownerInCore && !WifiDirectLink.isGroupOwner)) emptyList() else peers
     val rows =
-        peers
+        peersToShow
             .filter { it.available && it.address.isNotBlank() && it.address != linked }
             .map { peer ->
                 Device(
