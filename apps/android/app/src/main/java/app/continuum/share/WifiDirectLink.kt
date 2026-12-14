@@ -63,6 +63,28 @@ object WifiDirectLink {
     var peers by mutableStateOf<List<P2pPeer>>(emptyList())
         private set
 
+    /**
+     * عنوان الجهاز اللي اتربطنا بيه ونجح التحقق (MAC)، أو null.
+     * بيستخدمه مسار الإرسال عشان ما يعرضش صفّين لنفس الجهاز: صف P2P وصف النواة.
+     */
+    var linkedPeerAddress by mutableStateOf<String?>(null)
+        private set
+
+    /** مين مستني نتيجة الربط دلوقتي (مسار الإرسال)، أو null. */
+    private var linkWaiter: ((String?) -> Unit)? = null
+    private var linkTimeout: Runnable? = null
+
+    /** حالة المجموعة الحالية زي ما النظام بيرجّعها — بتتحدّث مع كل تغيير اتصال. */
+    var groupFormed by mutableStateOf(false)
+        private set
+    var isGroupOwner by mutableStateOf(false)
+        private set
+    var groupOwnerAddress by mutableStateOf<String?>(null)
+        private set
+
+    /** أقصى مدة انتظار للربط قبل ما نقول فشل — أقل من مهلة المستخدم في الإرسال. */
+    private const val LINK_TIMEOUT_MS = 25_000L
+
     /** العنوان اللي بنتصل بيه دلوقتي (قفل زرار الاتصال)، أو null. */
     var busyAddress by mutableStateOf<String?>(null)
         private set
@@ -93,7 +115,14 @@ object WifiDirectLink {
     fun setEnabled(context: Context, value: Boolean) {
         try {
             prefs(context).edit().putBoolean("wifiDirect", value).apply()
-            if (!value) stop() else lastError = ""
+            if (!value) {
+                stop()
+                // المفتاح اتقفل: القايمة تتفرّغ كمان، مش بس الاكتشاف يقف.
+                peers = emptyList()
+                linkedPeerAddress = null
+            } else {
+                lastError = ""
+            }
         } catch (t: Throwable) {
             fail("setEnabled", t)
         }
@@ -245,13 +274,22 @@ object WifiDirectLink {
         val c = ctx
         if (rec != null && c != null) runCatching { c.unregisterReceiver(rec) }
         receiver = null
-        disconnect()
+        // بنلغي اتصال إحنا بدأناه بس — ومش بنلمس أي مجموعة قائمة.
+        // `removeGroup` هنا كان بيقفل مجموعة الواي فاي مباشر اللي على الجهاز
+        // التاني (192.168.49.1) كل مرة الشاشة تخرج من المقدمة، وهي مش بتاعتنا.
+        cancelConnectOnly()
+        linkedPeerAddress = null
+        groupFormed = false
+        isGroupOwner = false
+        groupOwnerAddress = null
         channel = null
         manager = null
         ctx = null
         node = null
-        peers = emptyList()
         busyAddress = null
+        // القايمة بتفضل زي ما هي: المستخدم ممكن يكون اختار جهاز وفتح منتقي الملفات
+        // (والنشاط بيتوقف في اللحظة دي)، ومسح القايمة كان بيضيّع الاختيار.
+        finishLink(null)
     }
 
     private val tick = object : Runnable {
@@ -329,7 +367,10 @@ object WifiDirectLink {
                         P2pPeer(
                             address = d.deviceAddress ?: "",
                             name = d.deviceName ?: "",
-                            available = d.status == WifiP2pDevice.AVAILABLE,
+                            // «متاح» هنا = ينفع نبعت له: إما متاح للاتصال، أو متصل
+                            // بينا فعلًا (الحالة اللي بيشوفها الـgroup owner).
+                            available = d.status == WifiP2pDevice.AVAILABLE ||
+                                d.status == WifiP2pDevice.CONNECTED,
                         )
                     }.filter { it.address.isNotBlank() }
                     // المرشّح الأول، بعده المتاح، وبعدين بالاسم — عرض بس، مفيش حجب
@@ -377,6 +418,7 @@ object WifiDirectLink {
                         if (!running) return
                         busyAddress = null
                         note = "wdFailed"
+                        finishLink(null)
                     } catch (t: Throwable) {
                         fail("connect.onFailure", t)
                     }
@@ -396,12 +438,19 @@ object WifiDirectLink {
                 try {
                     if (!running) return@requestConnectionInfo
                     if (info == null || !info.groupFormed) {
+                        groupFormed = false
+                        isGroupOwner = false
+                        groupOwnerAddress = null
                         if (busyAddress != null) {
                             busyAddress = null
                             note = "wdFailed"
                         }
+                        finishLink(null)
                         return@requestConnectionInfo
                     }
+                    groupFormed = true
+                    isGroupOwner = info.isGroupOwner
+                    groupOwnerAddress = info.groupOwnerAddress?.hostAddress
                     if (info.isGroupOwner) {
                         // إحنا الـowner: الطرف التاني هو اللي بيعملنا probe وبيثبت نفسه
                         note = "wdWaiting"
@@ -412,12 +461,14 @@ object WifiDirectLink {
                     if (go == null || handle == null) {
                         busyAddress = null
                         note = "wdFailed"
+                        finishLink(null)
                         return@requestConnectionInfo
                     }
                     note = "wdChecking"
+                    val target = busyAddress ?: ""
                     Thread {
                         try {
-                            verify(handle, go)
+                            verify(handle, go, target)
                         } catch (t: Throwable) {
                             fail("verify", t)
                         }
@@ -435,7 +486,7 @@ object WifiDirectLink {
      * التحقق من الهوية بعد الاتصال: النواة بتعمل discover عادي (TLS + device_id)
      * على عنوان الـgroup owner. نجح = جهاز من تطبيقنا. فشل = نفصل فورًا.
      */
-    private fun verify(handle: NodeHandle, go: String) {
+    private fun verify(handle: NodeHandle, go: String, address: String) {
         val probed = runCatching { handle.addPeer(go, null) }.isSuccess
         // لو المنفذ مش الافتراضي، الـprobe بيفشل رغم إن الجهاز بتاعنا: بنسأل قايمة
         // الأجهزة نفسها لحد ما يظهر جهاز على نفس العنوان.
@@ -443,12 +494,16 @@ object WifiDirectLink {
         main.post {
             try {
                 if (!running) return@post
+                val connected = busyAddress ?: address
                 busyAddress = null
                 if (found) {
+                    linkedPeerAddress = connected
                     note = "wdLinked"
+                    finishLink(go)
                 } else {
                     note = "wdNotInfinity"
                     disconnect()
+                    finishLink(null)
                 }
             } catch (t: Throwable) {
                 fail("verify.done", t)
@@ -470,12 +525,77 @@ object WifiDirectLink {
         return false
     }
 
-    /** فصل فوري — بيتنادى على فشل التحقق ومع الإيقاف. */
+    /** فصل فوري — للاتصال اللي إحنا بدأناه وطلع مش جهاز Infinity. */
     private fun disconnect() {
         val mgr = manager ?: return
         val ch = channel ?: return
         runCatching { mgr.cancelConnect(ch, null) }
         runCatching { mgr.removeGroup(ch, null) }
+    }
+
+    /**
+     * إلغاء اتصال إحنا اللي بدأناه، من غير أي لمس للمجموعة القائمة.
+     * ده اللي بيستخدمه الفك (teardown): مجموعة الواي فاي مباشر اللي شغّالة على
+     * الجهاز التاني مالهاش علاقة بينا، و`removeGroup` كان بيقفلها.
+     */
+    private fun cancelConnectOnly() {
+        val mgr = manager ?: return
+        val ch = channel ?: return
+        runCatching { mgr.cancelConnect(ch, null) }
+    }
+
+    // ------------------------------------------------------ اتصال وانتظار النتيجة
+
+    /**
+     * اتصال ثم انتظار نتيجة التحقق — ده اللي بيستخدمه مسار الإرسال لما المستخدم
+     * يدوس على جهاز اتشاف بـWi-Fi Direct.
+     *
+     * النتيجة بترجع **مرة واحدة**: عنوان الـgroup owner لو الاتصال نجح والطرف
+     * التاني أثبت إنه جهازنا، أو `null` لو فشل الاتصال أو التحقق أو عدت المهلة.
+     */
+    fun connectAndAwait(address: String, onResult: (String?) -> Unit) {
+        try {
+            finishLink(null)
+            linkWaiter = onResult
+            val timeout = Runnable { finishLink(null) }
+            linkTimeout = timeout
+            main.postDelayed(timeout, LINK_TIMEOUT_MS)
+            val handle = node
+            val go = groupOwnerAddress
+            if (groupFormed && isGroupOwner) {
+                // إحنا الـowner: إحنا اللي بنستقبل، مبنبتديش إحنا. اللي يدوس هو الطرف التاني.
+                note = "wdWaiting"
+                finishLink(null)
+                return
+            }
+            if (groupFormed && go != null && handle != null) {
+                // المجموعة قائمة فعلًا (زي التابلت وهو داخل على الموبايل): مفيش
+                // داعي لاتصال جديد — بنتحقق على العنوان الحالي على طول.
+                note = "wdChecking"
+                Thread {
+                    try {
+                        verify(handle, go, address)
+                    } catch (t: Throwable) {
+                        fail("verify", t)
+                    }
+                }.start()
+                return
+            }
+            // محاولة قديمة عالقة ما تمنعش محاولة جديدة
+            busyAddress = null
+            connect(address)
+        } catch (t: Throwable) {
+            fail("connectAndAwait", t)
+            finishLink(null)
+        }
+    }
+
+    private fun finishLink(go: String?) {
+        val waiter = linkWaiter ?: return
+        linkWaiter = null
+        linkTimeout?.let { main.removeCallbacks(it) }
+        linkTimeout = null
+        main.post { runCatching { waiter(go) } }
     }
 
     // ------------------------------------------------------------- مسار الفشل
