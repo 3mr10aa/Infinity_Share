@@ -34,6 +34,10 @@ impl NodeHandle {
             config.inbox = PathBuf::from(inbox_dir);
         }
         config.accept_localsend = accept_localsend;
+        // المستخدم ماختارش منفذ = المنفذ افتراضي: لو كان مشغول (نسخة تانية شغالة)
+        // بناخد اللي بعده بدل ما التطبيق يموت على `os error 98`. منفذ المستخدم
+        // المختار بيفضل يفشل بصوت عالي، لأن عليه مبني مسار الرجوع في الإعدادات.
+        config.allow_port_fallback = port.is_none();
         // منفذ المستخدم (اختياري): لو مش مضبوط بنسيب الافتراضي زي ما هو
         if let Some(p) = port {
             config.tcp_port = p;
