@@ -799,6 +799,8 @@ internal open class UniffiVTableCallbackInterfaceProgressListener(
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -850,6 +852,8 @@ internal interface UniffiLib : Library {
     fun uniffi_continuum_share_ffi_fn_method_nodehandle_pairing_sas_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_continuum_share_ffi_fn_method_nodehandle_pin_digest(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_continuum_share_ffi_fn_method_nodehandle_qr_svg(`ptr`: Pointer,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_continuum_share_ffi_fn_method_nodehandle_refresh_json(`ptr`: Pointer,`waitMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1027,6 +1031,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_continuum_share_ffi_checksum_method_nodehandle_pin_digest(
     ): Short
+    fun uniffi_continuum_share_ffi_checksum_method_nodehandle_qr_svg(
+    ): Short
     fun uniffi_continuum_share_ffi_checksum_method_nodehandle_refresh_json(
     ): Short
     fun uniffi_continuum_share_ffi_checksum_method_nodehandle_send_clipboard(
@@ -1121,6 +1127,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_continuum_share_ffi_checksum_method_nodehandle_pin_digest() != 8037.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_continuum_share_ffi_checksum_method_nodehandle_qr_svg() != 21308.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_continuum_share_ffi_checksum_method_nodehandle_refresh_json() != 10175.toShort()) {
@@ -1546,6 +1555,13 @@ public interface NodeHandleInterface {
     
     fun `pinDigest`(): kotlin.String?
     
+    /**
+     * Render a QR for any text as SVG, using the same renderer the portal already
+     * uses. Exposed so the app can show the handshake payload without a second
+     * encoder in Kotlin. Empty string means the renderer refused the input.
+     */
+    fun `qrSvg`(`text`: kotlin.String): kotlin.String
+    
     fun `refreshJson`(`waitMs`: kotlin.ULong): kotlin.String
     
     fun `sendClipboard`(`peer`: kotlin.String, `text`: kotlin.String): kotlin.String
@@ -1843,6 +1859,23 @@ open class NodeHandle: Disposable, AutoCloseable, NodeHandleInterface {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_continuum_share_ffi_fn_method_nodehandle_pin_digest(
         it, _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Render a QR for any text as SVG, using the same renderer the portal already
+     * uses. Exposed so the app can show the handshake payload without a second
+     * encoder in Kotlin. Empty string means the renderer refused the input.
+     */override fun `qrSvg`(`text`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_continuum_share_ffi_fn_method_nodehandle_qr_svg(
+        it, FfiConverterString.lower(`text`),_status)
 }
     }
     )

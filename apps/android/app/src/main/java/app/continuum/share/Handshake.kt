@@ -64,6 +64,19 @@ object P2pGate {
         val selfAddress: String?,
     )
 
+    /**
+     * اسم الخدمة ثابت طول عمر العملية (مشتق من ANDROID_ID)، وحسابه SHA-256 —
+     * فبيتحسب مرة واحدة بدل ما يتحسب مع كل recomposition.
+     */
+    private var instanceCache: String? = null
+
+    private fun instanceOf(ctx: Context): String {
+        instanceCache?.let { return it }
+        val v = runCatching { WifiDirectLink.serviceInstanceName(ctx) }.getOrDefault("")
+        if (v.isNotEmpty()) instanceCache = v
+        return v
+    }
+
     /** قراءة واحدة للحالة — مفيش أي طلب صلاحية ومفيش أي تشغيل من هنا. */
     fun state(ctx: Context): State {
         val key = runCatching { WifiDirectLink.noteTextKey() }.getOrDefault("")
@@ -73,7 +86,7 @@ object P2pGate {
         return State(
             ready = ready,
             noteKey = key,
-            instanceName = runCatching { WifiDirectLink.serviceInstanceName(ctx) }.getOrDefault(""),
+            instanceName = instanceOf(ctx),
             selfAddress = WifiDirectLink.selfAddress,
         )
     }
