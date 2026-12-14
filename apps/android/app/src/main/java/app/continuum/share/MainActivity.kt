@@ -151,7 +151,13 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         DiscoveryLoop.stop()
-        runCatching { QuickShareBle.stop() }
+        // «الاستقبال في الخلفية» مفعّل؟ إعلان البلوتوث ومسحه بيفضلوا شغالين
+        // (بوضع موفّر للطاقة)، وإلا بنقفلهم زي الأول
+        if (Prefs.receiveBg(this)) {
+            runCatching { QuickShareBle.setForeground(false) }
+        } else {
+            runCatching { QuickShareBle.stop() }
+        }
         // الواي فاي بيسكت في الخلفية إلا لو المستخدم مفعّل الاستقبال في الخلفية
         runCatching { QuickShareMdns.setForeground(false) }
         runCatching { WifiDirectLink.stop() }
