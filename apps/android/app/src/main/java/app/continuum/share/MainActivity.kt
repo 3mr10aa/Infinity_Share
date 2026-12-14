@@ -971,7 +971,10 @@ fun Main(
             }) { activeTab ->
                 androidx.compose.runtime.CompositionLocalProvider(LocalSeq provides seq) {
                 when (activeTab) {
-                    0 -> SendTab(g, lang, devices, selected, { selectedId = it }, shared, ::sendItems, jobs)
+                    0 -> SendTab(
+                        g, lang, devices, selected, { selectedId = it }, shared,
+                        ::sendItems, jobs, devError
+                    )
                     1 -> ReceiveTab(g, lang, node) { fix ->
                         // الشاشة ما بتطلبش صلاحية بنفسها: بتقول السبب والمضيف بيقرر،
                         // لأن المفاتيح المانعة محتاجة تلات إجراءات مختلفة.
@@ -1270,7 +1273,8 @@ fun DeviceRow(g: Glass, lang: String, d: Device, selected: Boolean, onClick: () 
 fun SendTab(
     g: Glass, lang: String, devices: List<Device>, selected: Device?,
     onSelect: (String) -> Unit, shared: MutableList<SharedItem>,
-    sendItems: (List<SendItem>, Device?) -> Unit, jobs: List<Job>
+    sendItems: (List<SendItem>, Device?) -> Unit, jobs: List<Job>,
+    devError: String
 ) {
     fun t(k: String) = Strings.t(lang, k)
     val ctx = LocalContext.current
@@ -1356,6 +1360,14 @@ fun SendTab(
                         Text(t("devices"), color = g.mute, fontSize = 14.sp)
                         Spacer(Modifier.weight(1f))
                         Text("\u21E7", color = g.mute.copy(alpha = 0.6f), fontSize = 14.sp)
+                    }
+                    // السبب الحقيقي مكانه هنا كمان، مش في تاب الأجهزة بس
+                    if (devError.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            devError, color = g.rose, fontSize = 12.sp,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis
+                        )
                     }
                 } else {
                     var boxW by remember { mutableStateOf(0) }
