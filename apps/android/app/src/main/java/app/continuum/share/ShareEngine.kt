@@ -173,10 +173,12 @@ object ShareEngine {
         runCatching { QuickShareBle.start(c) }
         runCatching { QuickShareBle.setForeground(foreground) }
 
-        // ٤) سجل mDNS. بنخليه دايمًا في وضع المقدمة: السجل مش بيكلّف بطارية،
-        //    والمطلوب إننا ما نختفيش لمجرد إن الشاشة اتقفلت.
+        // ٤) سجل mDNS. بياخد الوضع الحقيقي (مقدمة/خلفية) — قبل كده كان بيتفرض
+        //    عليه «مقدمة» كل تكة، فمفتاح «الاستقبال في الخلفية» ما كانش بيفرق
+        //    حاجة في مسار Quick Share. مع المفتاح مفتوح الإعلان بيفضل شغال في
+        //    الخلفية زي ما هو، ومعاه مقفول بيقف — اللي هو نص وعد المفتاح.
         runCatching { QuickShareMdns.start(c) }
-        runCatching { QuickShareMdns.setForeground(true) }
+        runCatching { QuickShareMdns.setForeground(foreground) }
 
         // ٥) البحث عن أجهزة Quick Share التانية (الاتجاه اللي كان ناقص).
         runCatching { QuickShareBrowser.start(c) }

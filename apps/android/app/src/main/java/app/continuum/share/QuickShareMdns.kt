@@ -123,7 +123,8 @@ object QuickShareMdns {
     /** يتنادى مع onResume. مابيعملش حاجة لو الـtoggle مقفول. */
     fun start(context: Context) {
         ctx = context.applicationContext
-        foreground = true
+        // مفيش فرض «مقدمة» هنا: المحرك بينادي start كل تكة، والفرض كان بيلغي
+        // setForeground اللي جاي بعده. الوضع الحقيقي بييجي من setForeground.
         if (running) {
             reconcile()
             return
