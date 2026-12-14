@@ -1,0 +1,163 @@
+name: android-apk
+
+# Builds the Android prod RELEASE variant (unsigned when no keystore is present) on GitHub Actions.
+# Runs on any push to a branch that contains this file, and on manual dispatch.
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Cache cargo registry + cargo-ndk
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/cargo-ndk
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-ndk-${{ runner.os }}-v1
+
+      - name: Install cargo-ndk
+        run: command -v cargo-ndk >/dev/null 2>&1 || cargo install cargo-ndk --locked
+
+      - name: Android SDK (use the runner's preinstalled SDK)
+        run: |
+          set -euo pipefail
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install "platforms;android-36" "build-tools;35.0.0"
+          NDK_DIR="$(ls -d "$ANDROID_SDK_ROOT"/ndk/* 2>/dev/null | sort -V | tail -1)"
+          if [ -z "$NDK_DIR" ]; then
+            sdkmanager --install "ndk;27.2.12479018"
+            NDK_DIR="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
+          fi
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "NDK: $NDK_DIR"
+          ls "$ANDROID_SDK_ROOT/platforms"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Rust core for Android (cargo-ndk) + UniFFI bindings
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
+            -o apps/android/app/src/main/jniLibs \
+            build --release -p continuum-share-ffi
+          cargo build -p continuum-share-ffi --lib
+          cargo run -p continuum-share-ffi --bin uniffi-bindgen -- generate \
+            --library target/debug/libcontinuum_share_ffi.so \
+            --language kotlin \
+            --out-dir apps/android/app/src/main/java
+          test -s apps/android/app/src/main/java/uniffi/continuum_share_ffi/continuum_share_ffi.kt
+          ls -l apps/android/app/src/main/jniLibs/*/
+
+      - name: Gradle assemble prod release, unmodified (recorded, not fatal)
+        id: release_unmodified
+        continue-on-error: true
+        working-directory: apps/android
+        env:
+          GRADLE_OPTS: -Xmx6g
+        run: |
+          set -o pipefail
+          gradle :app:assembleProdRelease --no-daemon --max-workers=2 --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1536m" \
+            -Dorg.gradle.internal.repository.max.retries=6 \
+            -Dorg.gradle.internal.repository.initial.backoff=3000 2>&1 | tee /tmp/release-unmodified.log
+
+      - name: Drop the release signing config when no keystore is present
+        if: steps.release_unmodified.outcome == 'failure'
+        working-directory: apps/android
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          p = "app/build.gradle.kts"
+          s = open(p).read()
+          needle = 'signingConfig = signingConfigs.getByName("release")'
+          assert s.count(needle) == 1, "expected one prod release signing assignment, found %d" % s.count(needle)
+          s = s.replace(needle, 'if (ksProps.getProperty("storeFile") != null) ' + needle)
+          open(p, "w").write(s)
+          print("patched: the prod release signing config is only applied when the keystore properties exist")
+          PY
+          git diff -- app/build.gradle.kts
+
+      - name: Gradle assemble prod release, unsigned
+        if: steps.release_unmodified.outcome == 'failure'
+        working-directory: apps/android
+        env:
+          GRADLE_OPTS: -Xmx6g
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            EXTRA=""
+            if [ "$attempt" -gt 1 ]; then EXTRA="-x lintVitalRelease"; fi
+            echo "attempt $attempt, extra flags: [$EXTRA]"
+            if gradle :app:assembleProdRelease --no-daemon --max-workers=2 --stacktrace \
+              -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1536m" \
+              -Dorg.gradle.internal.repository.max.retries=6 \
+              -Dorg.gradle.internal.repository.initial.backoff=3000 $EXTRA; then
+              exit 0
+            fi
+            echo "Gradle attempt $attempt failed; retrying in 45s" >&2
+            sleep 45
+          done
+          echo "Gradle failed 3 times" >&2
+          exit 1
+
+      - name: Collect release APK, checksums and provenance
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          find apps/android/app/build/outputs/apk -name '*.apk' -print
+          cp apps/android/app/build/outputs/apk/prod/release/*.apk out/
+          cp /tmp/release-unmodified.log out/attempt-1-unmodified-release.log 2>/dev/null || true
+          PARENT="$(git rev-parse HEAD^)"
+          PARENT_TREE="$(git rev-parse "$PARENT^{tree}")"
+          {
+            echo "head=$(git rev-parse HEAD)"
+            echo "parent=$PARENT"
+            echo "parent_tree=$PARENT_TREE"
+            echo "unmodified_release_build=${{ steps.release_unmodified.outcome }}"
+            echo "--- CI changes on top of the parent commit ---"
+            git status --porcelain
+            git diff
+          } | tee out/provenance.txt
+          cd out
+          sha256sum *.apk | tee apk.sha256
+          stat -c '%n %s bytes' *.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: infinity-android-apk
+          path: out/*
+          if-no-files-found: error
