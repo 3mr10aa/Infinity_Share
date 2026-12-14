@@ -89,8 +89,18 @@ jobs:
           GRADLE_OPTS: -Xmx6g
         run: |
           set -euo pipefail
-          gradle :app:assembleProdDebug --no-daemon --max-workers=2 --stacktrace \
-            -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1536m"
+          for attempt in 1 2 3; do
+            if gradle :app:assembleProdDebug --no-daemon --max-workers=2 --stacktrace \
+              -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1536m" \
+              -Dorg.gradle.internal.repository.max.retries=6 \
+              -Dorg.gradle.internal.repository.initial.backoff=3000; then
+              exit 0
+            fi
+            echo "Gradle attempt $attempt failed; retrying in 45s" >&2
+            sleep 45
+          done
+          echo "Gradle failed 3 times" >&2
+          exit 1
 
       - name: Collect APK + checksum
         run: |
