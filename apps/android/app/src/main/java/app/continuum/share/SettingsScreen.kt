@@ -792,7 +792,14 @@ fun SettingsTab(
                                                 port = check.port.toString(); portDialog = false
                                                 onNodeChanged()
                                             } else {
-                                                portMsg = t("portFailed")
+                                                // السبب الحقيقي بيوصل للمستخدم، مش «فشل» وبس
+                                                portMsg = when (r) {
+                                                    is PortApply.Blocked ->
+                                                        if (r.reason == "transfer-running") t("portBusyTransfer")
+                                                        else t("portFailed") + " · " + r.reason
+                                                    is PortApply.Reverted -> t("portFailed") + " · " + r.error
+                                                    else -> t("portFailed")
+                                                }
                                             }
                                         }
                                         PortCheck.Unchanged -> portDialog = false
