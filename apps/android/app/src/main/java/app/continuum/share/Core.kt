@@ -74,8 +74,7 @@ object NodeHolder {
         handle?.let { return it }
         val dataDir = File(ctx.filesDir, "continuum-share").apply { mkdirs() }
         val alias = Prefs.alias(ctx) ?: "Infinity"
-        val inbox = Prefs.inbox(ctx) ?: defaultInbox(ctx).absolutePath
-        File(inbox).mkdirs()
+        val inbox = resolveInbox(ctx)
         val chosen = Prefs.port(ctx)
         val h = try {
             open(ctx, dataDir, alias, inbox, chosen)
@@ -98,6 +97,38 @@ object NodeHolder {
         handle = h
         return h
     }
+
+    /**
+     * مجلد استلام **قابل للكتابة فعلًا**.
+     *
+     * `mkdirs()` كان بيتنادى من غير فحص، فمجلد مش قابل للكتابة (صلاحية اتسحبت،
+     * أو مسار على تخزين اتشال) كان التطبيق يقوم عادي وكل استقبال يفشل بعدين.
+     * الترتيب: المسار اللي المستخدم اختاره، بعده مجلد التطبيق، وأخيرًا
+     * `filesDir/inbox` — ولو وصلنا لآخر واحد بنقولها **مرة واحدة** في العملية.
+     */
+    private fun resolveInbox(ctx: Context): String {
+        val preferred = Prefs.inbox(ctx)
+        for (path in listOfNotNull(preferred, defaultInbox(ctx).absolutePath)) {
+            val dir = File(path)
+            if ((dir.isDirectory || dir.mkdirs()) && dir.canWrite()) return dir.absolutePath
+        }
+        val fallback = File(ctx.filesDir, "inbox").apply { mkdirs() }
+        if (!inboxNoteShown) {
+            inboxNoteShown = true
+            val text = Strings.t(Prefs.lang(ctx), "inboxFallback")
+            android.util.Log.w("NodeHolder", "inbox fallback to ${fallback.absolutePath} (preferred=$preferred)")
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                runCatching {
+                    android.widget.Toast.makeText(ctx, text, android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        return fallback.absolutePath
+    }
+
+    /** مرة واحدة في العملية: التحذير من مجلد الاستلام ما يتكررش كل فتحة. */
+    @Volatile
+    private var inboxNoteShown = false
 
     /**
      * بعد نسيان منفذ المستخدم: المسار الافتراضي (النواة بتدوّر على منفذ حر)،

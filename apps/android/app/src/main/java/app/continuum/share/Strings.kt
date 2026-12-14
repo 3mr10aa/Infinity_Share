@@ -69,7 +69,8 @@ object Strings {
             "receiveBg" to "الاستقبال في الخلفية", "receiveBgDesc" to "الاستقبال بيفضل شغال بعد ما تطلع من التطبيق. اقفله لو البطارية هَمّاك.",
             "retry" to "جرّب تاني",
             "coreError" to "مش قادر أشغّل المحرّك — اقفل التطبيق وافتحه تاني",
-            "portNodeStopped" to "المحرّك وقف — افتح التطبيق تاني"
+            "portNodeStopped" to "المحرّك وقف — افتح التطبيق تاني",
+            "inboxFallback" to "مجلد الاستلام مش قابل للكتابة — بنستقبل في مجلد التطبيق"
         ),
         "en" to mapOf(
             "send" to "Send", "receive" to "Receive", "devices" to "Devices", "settings" to "Settings",
@@ -132,7 +133,8 @@ object Strings {
             "receiveBg" to "Receive in background", "receiveBgDesc" to "Receiving stays on after you leave the app. Turn it off if battery matters.",
             "retry" to "Try again",
             "coreError" to "Couldn't start the engine — close the app and open it again",
-            "portNodeStopped" to "The engine stopped — reopen the app"
+            "portNodeStopped" to "The engine stopped — reopen the app",
+            "inboxFallback" to "The receive folder isn't writable — receiving into the app's own folder"
         ),
         "fr" to mapOf(
             "send" to "Envoyer", "receive" to "Recevoir", "devices" to "Appareils", "settings" to "Réglages",
@@ -174,7 +176,8 @@ object Strings {
             "receiveBg" to "Recevoir en arrière-plan", "receiveBgDesc" to "La réception reste active après avoir quitté l'app. Désactivez si la batterie compte.",
             "retry" to "Réessayer",
             "coreError" to "Impossible de démarrer le moteur — fermez l'application et rouvrez-la",
-            "portNodeStopped" to "Le moteur s'est arrêté — rouvrez l'application"
+            "portNodeStopped" to "Le moteur s'est arrêté — rouvrez l'application",
+            "inboxFallback" to "Le dossier de réception n'est pas accessible en écriture — réception dans le dossier de l'application"
         ),
         "es" to mapOf(
             "send" to "Enviar", "receive" to "Recibir", "devices" to "Dispositivos", "settings" to "Ajustes",
@@ -216,7 +219,8 @@ object Strings {
             "receiveBg" to "Recibir en segundo plano", "receiveBgDesc" to "La recepción sigue activa al salir de la app. Desactívalo si te importa la batería.",
             "retry" to "Reintentar",
             "coreError" to "No se pudo iniciar el motor — cierra la app y ábrela otra vez",
-            "portNodeStopped" to "El motor se detuvo — vuelve a abrir la app"
+            "portNodeStopped" to "El motor se detuvo — vuelve a abrir la app",
+            "inboxFallback" to "La carpeta de recepción no se puede escribir — se recibe en la carpeta de la app"
         ),
         "tr" to mapOf(
             "send" to "Gönder", "receive" to "Al", "devices" to "Cihazlar", "settings" to "Ayarlar",
@@ -258,7 +262,8 @@ object Strings {
             "receiveBg" to "Arka planda al", "receiveBgDesc" to "Uygulamadan çıkınca alma açık kalır. Pil önemliyse kapat.",
             "retry" to "Tekrar dene",
             "coreError" to "Motor başlatılamadı — uygulamayı kapatıp yeniden aç",
-            "portNodeStopped" to "Motor durdu — uygulamayı yeniden aç"
+            "portNodeStopped" to "Motor durdu — uygulamayı yeniden aç",
+            "inboxFallback" to "Alma klasörüne yazılamıyor — uygulamanın kendi klasörüne alınıyor"
         ),
         "zh" to mapOf(
             "send" to "发送", "receive" to "接收", "devices" to "设备", "settings" to "设置",
@@ -300,7 +305,8 @@ object Strings {
             "receiveBg" to "后台接收", "receiveBgDesc" to "离开应用后仍保持接收。若在意电量可关闭。",
             "retry" to "重试",
             "coreError" to "无法启动引擎 — 请关闭应用后重新打开",
-            "portNodeStopped" to "引擎已停止 — 请重新打开应用"
+            "portNodeStopped" to "引擎已停止 — 请重新打开应用",
+            "inboxFallback" to "接收文件夹不可写 — 改为接收至应用文件夹"
         )
     )
     fun t(lang: String, key: String): String =
