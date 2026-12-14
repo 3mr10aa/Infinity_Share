@@ -121,7 +121,7 @@ jobs:
               -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1536m" \
               -Dorg.gradle.internal.repository.max.retries=6 \
               -Dorg.gradle.internal.repository.initial.backoff=3000 \
-              -PdevVersionSuffix="$(git rev-parse --short=7 HEAD)" $EXTRA; then
+              -PdevVersionSuffix="$(git rev-parse --short=7 HEAD^)" $EXTRA; then
               exit 0
             fi
             echo "attempt $attempt failed; retrying in 45s" >&2
