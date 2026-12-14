@@ -76,14 +76,33 @@ object NodeHolder {
         val alias = Prefs.alias(ctx) ?: "Infinity"
         val inbox = Prefs.inbox(ctx) ?: defaultInbox(ctx).absolutePath
         File(inbox).mkdirs()
-        val h = NodeHandle(
-            dataDir.absolutePath, alias, inbox, Prefs.acceptLocalSend(ctx),
-            Prefs.port(ctx)?.toUShort()
-        )
-        h.setPinDigest(PinVault.load(ctx))
+        val chosen = Prefs.port(ctx)
+        val h = try {
+            open(ctx, dataDir, alias, inbox, chosen)
+        } catch (first: Throwable) {
+            // النواة بتجرّب المنافذ اللي بعد الافتراضي بنفسها، فالوصول هنا معناه
+            // فشل حقيقي (صلاحية، قرص، أو منفذ المستخدم مشغول). بنجرّب منفذ عابر
+            // مرة واحدة بدل ما التطبيق يقف على شاشة البداية للأبد — إلا لو
+            // المستخدم اختار منفذ بنفسه، فاختياره ما بيتغيّرش من غير علمه.
+            android.util.Log.e("NodeHolder", "core init failed on port $chosen", first)
+            if (chosen != null) throw first
+            open(ctx, dataDir, alias, inbox, 0)
+        }
         handle = h
         return h
     }
+
+    /** فتح النواة على منفذ محدّد (`null` = الافتراضي مع بحث النواة عن منفذ حر). */
+    private fun open(
+        ctx: Context,
+        dataDir: File,
+        alias: String,
+        inbox: String,
+        port: Int?,
+    ): NodeHandle =
+        NodeHandle(
+            dataDir.absolutePath, alias, inbox, Prefs.acceptLocalSend(ctx), port?.toUShort()
+        ).also { it.setPinDigest(PinVault.load(ctx)) }
 
     /**
      * إعادة تشغيل النواة على منفذ جديد عبر [PortController]، واللي بيتختبر بمسار الإنتاج نفسه.
