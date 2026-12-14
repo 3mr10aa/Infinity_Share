@@ -966,7 +966,26 @@ fun Main(
                 androidx.compose.runtime.CompositionLocalProvider(LocalSeq provides seq) {
                 when (activeTab) {
                     0 -> SendTab(g, lang, devices, selected, { selectedId = it }, shared, ::sendItems, jobs)
-                    1 -> ReceiveTab(g, lang, node)
+                    1 -> ReceiveTab(g, lang, node) { fix ->
+                        // الشاشة ما بتطلبش صلاحية بنفسها: بتقول السبب والمضيف بيقرر،
+                        // لأن المفاتيح المانعة محتاجة تلات إجراءات مختلفة.
+                        val act = ctx as? android.app.Activity
+                        when {
+                            fix.startsWith("wdPermission") -> act?.let {
+                                androidx.core.app.ActivityCompat.requestPermissions(
+                                    it, WifiDirectLink.neededPermissions(), 41
+                                )
+                            }
+                            fix == "wdWifiOff" -> runCatching {
+                                ctx.startActivity(
+                                    android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)
+                                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                            fix == "wdLocationOff" -> openWifiDirectSettings(ctx, true)
+                            else -> tab = 3
+                        }
+                    }
                     2 -> DevicesTab(g, lang, node, devices, selected, { selectedId = it }, sas, devError, ::refresh) { status = it }
                     else -> SettingsTab(
                         g, lang, setLang, themePref, setTheme, node, alias,
@@ -1612,15 +1631,55 @@ fun SendTab(
 }
 
 @Composable
-fun ReceiveTab(g: Glass, lang: String, node: NodeHandle) {
+fun ReceiveTab(
+    g: Glass, lang: String, node: NodeHandle,
+    onFixGateway: (String) -> Unit,
+) {
     fun t(k: String) = Strings.t(lang, k)
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var files by remember { mutableStateOf<List<InboxSaver.Saved>>(emptyList()) }
     var inboxPath by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf<String?>(null) }
+    var lan by remember { mutableStateOf<List<String>>(emptyList()) }
     // الحالة بقت على مستوى التطبيق: مش بتضيع لما تبدّل تبويب
     val webdrop = WebDropState.info
+    // بوابة واي فاي مباشر: الحالة الحيّة — عنواننا، اسم الخدمة، والسبب لو مش جاهزة
+    val gate = P2pGate.state(ctx)
+
+    // كود واحد لكل دخول للشاشة: بيتعرض في البطاقة وبيتحط في الـQR، فاللي بيبعت
+    // بيقراه بالسكانر بدل ما حد يكتبه. بيتقفل أول ما الشاشة تخرج.
+    LaunchedEffect(Unit) {
+        val c = String.format("%06d", Random.nextInt(0, 1000000))
+        code = c
+        runCatching { withContext(Dispatchers.IO) { node.setPairCode(c) } }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { node.setPairCode(null) }
+            P2pGate.stopAdvertising()
+        }
+    }
+
+    // الإعلان باسم الخدمة: بيتطلب مرة، والطلب بيتحفظ لو الرابط لسه بادئ
+    LaunchedEffect(gate.ready, gate.instanceName) {
+        if (gate.ready && gate.instanceName.isNotEmpty()) {
+            P2pGate.advertise(ctx, Prefs.alias(ctx) ?: "")
+        }
+    }
+
+    // عناوين الشبكة المحلية بتتغيّر مع أي تبديل شبكة، فبتتقرا كل شوية
+    LaunchedEffect(Unit) {
+        while (true) {
+            lan = withContext(Dispatchers.IO) { LanEndpoints.list(node) }
+            delay(4000)
+        }
+    }
+
+    // الحمولة بتتحسب من الحالة كل مرة، والـQR بيتعاد رسمه لما أي جزء منها يتغيّر
+    val payload = Handshake.payload(code, lan, gate.selfAddress, gate.instanceName)
+    val qr = remember(payload) { if (payload.isEmpty()) null else handshakeQr(node, payload) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -1645,53 +1704,72 @@ fun ReceiveTab(g: Glass, lang: String, node: NodeHandle) {
 
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
-            GlassCard(g, Modifier.fillMaxWidth(), g.cyan) {
-                Text(t("webdrop"), color = g.ink, fontWeight = FontWeight.Bold)
-                Text(t("webdropDesc"), color = g.mute, fontSize = 13.sp)
-                Spacer(Modifier.height(10.dp))
-                val wd = webdrop
-                if (wd == null) {
-                    Button(onClick = {
+            HandshakeTile(g, lang, code, gate, qr, onFixGateway)
+        }
+        item {
+            GlassCard(g, Modifier.fillMaxWidth()) {
+                // ١) بوابة المتصفح
+                GatewayRow(
+                    g, t("webdrop"),
+                    if (webdrop != null)
+                        t("expires") + ": " + fmtStamp(
+                            ((webdrop.optLong("expires_at_unix").takeIf { it > 0 }
+                                ?: webdrop.optLong("expiresAtUnix"))) * 1000, lang, "HH:mm"
+                        )
+                    else t("off"),
+                    if (webdrop != null) g.ok else g.mute.copy(alpha = 0.45f),
+                ) {
+                    TextButton(onClick = {
                         scope.launch {
-                            runCatching {
-                                WebDropState.start(ctx, node, 900uL)
-                            }.onFailure { note = it.message ?: "" }
+                            if (webdrop == null) {
+                                runCatching { WebDropState.start(ctx, node, 900uL) }
+                                    .onFailure { note = it.message ?: "" }
+                            } else WebDropState.stop(ctx, node)
                         }
-                    }, Modifier.fillMaxWidth()) { Text(t("start")) }
-                } else {
-                    val bmp = remember(wd.toString()) { qrBitmap(wd.optString("qr_svg").ifEmpty { wd.optString("qrSvg") }) }
-                    if (bmp != null) {
-                        // ارتفاع ثابت للـQR عشان مايركبش على النص اللي تحته
-                        Box(Modifier.fillMaxWidth().height(228.dp), contentAlignment = Alignment.Center) {
-                            Image(bmp.asImageBitmap(), null,
-                                Modifier.size(220.dp).clip(RoundedCornerShape(18.dp)))
-                        }
-                        Spacer(Modifier.height(6.dp))
-                    }
-                    val urls = wd.optJSONArray("urls")
+                    }) { Text(t(if (webdrop == null) "start" else "stop")) }
+                }
+                if (webdrop != null) {
+                    val urls = webdrop.optJSONArray("urls")
                     if (urls != null) for (i in 0 until urls.length()) {
                         val url = urls.optString(i)
-                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Text(url, color = g.cyan, fontSize = 12.sp,
+                        Row(
+                            Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                url, color = g.cyan, fontSize = 12.sp,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f))
+                                modifier = Modifier.weight(1f)
+                            )
                             TextButton(onClick = { setClipboard(ctx, url); note = t("copied") }) {
                                 Text(t("copy"))
                             }
                         }
                     }
-                    val exp = wd.optLong("expires_at_unix").takeIf { it > 0 }
-                        ?: wd.optLong("expiresAtUnix")
-                    if (exp > 0) Text(
-                        t("expires") + ": " + fmtStamp(exp * 1000, lang, "HH:mm"),
-                        color = g.mute, fontSize = 12.sp
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = {
-                        scope.launch { WebDropState.stop(ctx, node) }
-                    }, Modifier.fillMaxWidth()) { Text(t("stop")) }
                 }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(g.line))
+                // ٢) كويك شير
+                GatewayRow(
+                    g, t("gwQuickShare"),
+                    t(ShareEngine.note.ifBlank { "qsOff" }),
+                    when (ShareEngine.note) {
+                        "qsOn" -> g.teal
+                        "qsWaiting" -> g.cyan
+                        "" -> g.mute.copy(alpha = 0.45f)
+                        else -> g.rose
+                    },
+                )
+                Box(Modifier.fillMaxWidth().height(1.dp).background(g.line))
+                // ٣) واي فاي مباشر
+                GatewayRow(
+                    g, t("gwWifiDirect"),
+                    t(gate.noteKey.ifBlank { if (gate.ready) "wdSearching" else "off" }),
+                    when {
+                        !gate.ready -> g.mute.copy(alpha = 0.45f)
+                        gate.selfAddress != null -> g.ok
+                        else -> g.cyan
+                    },
+                )
                 if (note.isNotEmpty()) Text(note, color = g.mute, fontSize = 13.sp)
             }
         }
