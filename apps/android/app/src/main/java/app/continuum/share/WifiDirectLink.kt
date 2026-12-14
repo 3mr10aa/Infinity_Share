@@ -70,6 +70,7 @@ object WifiDirectLink {
     private const val TICK_MS = 6_000L
     private const val POLL_MS = 1_200L
     private const val POLL_LIMIT_MS = 10_000L
+    private const val RETRY_MS = 15_000L
 
     private val main = Handler(Looper.getMainLooper())
     private var manager: WifiP2pManager? = null
@@ -78,6 +79,8 @@ object WifiDirectLink {
     private var node: NodeHandle? = null
     private var ctx: Context? = null
     private var running = false
+    /** مرجع ضعيف للـActivity — لإعادة المحاولة بعد خطأ عابر من غير ما نمسك Activity حيّة. */
+    private var activityRef: java.lang.ref.WeakReference<Activity>? = null
 
     // ---------------------------------------------------------------- إعدادات
 
@@ -126,6 +129,7 @@ object WifiDirectLink {
         node = handle
         val c = activity.applicationContext
         ctx = c
+        activityRef = java.lang.ref.WeakReference(activity)
         if (!enabled(c)) {
             note = ""
             return
@@ -200,6 +204,7 @@ object WifiDirectLink {
     private fun teardown() {
         running = false
         main.removeCallbacks(tick)
+        main.removeCallbacks(retry)
         val rec = receiver
         val c = ctx
         if (rec != null && c != null) runCatching { c.unregisterReceiver(rec) }
@@ -224,6 +229,12 @@ object WifiDirectLink {
                 fail("tick", t)
             }
         }
+    }
+
+    /** إعادة محاولة بعد خطأ عابر: بترجع تحاول لو المفتاح لسه مفتوح. */
+    private val retry = Runnable {
+        val activity = activityRef?.get()
+        if (activity != null && enabled(activity.applicationContext)) start(activity, node)
     }
 
     // ---------------------------------------------------------------- الاكتشاف
@@ -434,17 +445,36 @@ object WifiDirectLink {
     // ------------------------------------------------------------- مسار الفشل
 
     /**
-     * أي استثناء بيوقف هنا: بنسجّله بالحرف، بنعرضه في الواجهة، ولو كان في `start`
-     * بنقفل المفتاح تلقائيًا عشان التطبيق يفتح عادي من التشغيل الجاي.
+     * أي استثناء بيوقف هنا: بنسجّله بالحرف وبنعرضه في الواجهة.
+     *
+     * **الإصلاح الذاتي (قفل المفتاح) للأخطاء القاتلة بس** — صلاحية مرفوضة، جهاز/P2P
+     * مش مدعوم، أو فشل تسجيل الـreceiver. أي خطأ عابر (شبكة، `ENETUNREACH`، راديو)
+     * بيتسجّل وبس، والمفتاح بيفضل زي ما المستخدم اختاره، وبنحاول تاني بعد شوية.
      */
     private fun fail(where: String, t: Throwable) {
         lastError = where + ": " + t.javaClass.simpleName +
             (t.message?.let { " — " + it } ?: "")
-        note = "wdError"
         runCatching { android.util.Log.e("InfinityWD", "wifidirect " + where, t) }
-        if (where == "start" || where == "registerReceiver") {
+        if (isFatal(where, t)) {
+            note = "wdError"
             runCatching { ctx?.let { prefs(it).edit().putBoolean("wifiDirect", false).apply() } }
             runCatching { teardown() }
+            return
         }
+        note = "wdRetry"
+        if (!running) {
+            main.removeCallbacks(retry)
+            main.postDelayed(retry, RETRY_MS)
+        }
+    }
+
+    /** الأخطاء اللي معناها إن الميزة مش ممكن تشتغل على الجهاز ده خالص. */
+    private fun isFatal(where: String, t: Throwable): Boolean = when {
+        where == "registerReceiver" -> true
+        t is SecurityException -> true
+        t is UnsupportedOperationException -> true
+        t is ClassCastException -> true
+        t is LinkageError -> true
+        else -> false
     }
 }

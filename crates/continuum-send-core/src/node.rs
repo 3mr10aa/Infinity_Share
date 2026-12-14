@@ -153,6 +153,8 @@ pub struct Node {
     observations: Mutex<HashMap<String, ObservedDevice>>,
     localsend_observations: Mutex<HashMap<String, (LocalSendDevice, SocketAddr, u64)>>,
     diagnostics: Mutex<DiscoveryDiagnostics>,
+    /// مسح واحد في المرة: مسحين متزامنين بيصفّروا لقطة التشخيص على بعض
+    refresh_lock: Mutex<()>,
     pair_code: Mutex<Option<String>>,
     sessions: Mutex<HashMap<String, ActiveSession>>,
     localsend_session: Mutex<Option<LocalSendSession>>,
@@ -192,6 +194,7 @@ impl Node {
             observations: Mutex::new(HashMap::new()),
             localsend_observations: Mutex::new(HashMap::new()),
             diagnostics: Mutex::new(diagnostics),
+            refresh_lock: Mutex::new(()),
             sessions: Mutex::new(HashMap::new()),
             localsend_session: Mutex::new(None),
             discovery_socket: Mutex::new(None),
@@ -484,6 +487,58 @@ fn bind_udp_reuse(port: u16) -> Result<UdpSocket> {
     socket.set_multicast_loop_v4(true)?;
     socket.set_multicast_ttl_v4(1)?;
     Ok(socket)
+}
+
+/// إرسال مالتيكاست من **كل** واجهة IPv4 حقيقية، واحدة واحدة.
+///
+/// سوكيتات الاستكشاف مربوطة بـ`0.0.0.0`، وواجهة إرسال المالتيكاست بتختارها جداول
+/// التوجيه. على أندرويد لما الواجهة الافتراضية بتتحوّل لشبكة Wi-Fi Direct (`swlan0`)
+/// الإرسال بيرجع `ENETUNREACH` (os error 101) وكل حاجة بتقف — حتى لو فيه واجهة
+/// LAN شغالة. هنا بنثبّت واجهة الإرسال على كل واجهة IPv4 حقيقية ونبعت من كل واحدة،
+/// فالإعلان بيوصل للشبكة الصح مهما كانت الافتراضية. السوكيت نفسه ما بيتغيّرش،
+/// فالاستقبال بيفضل على نفس المنفذ (5353 / 53317 / منفذ الاستكشاف).
+fn multicast_send(
+    socket: &UdpSocket,
+    bytes: &[u8],
+    dest: SocketAddr,
+    interfaces: &[InterfaceSnapshot],
+) -> std::io::Result<usize> {
+    let mut sent = 0usize;
+    let mut last: Option<std::io::Error> = None;
+    let mut candidates: Vec<Ipv4Addr> = interfaces
+        .iter()
+        .filter_map(|iface| match iface.addr {
+            IpAddr::V4(ip) if !ip.is_loopback() => Some(ip),
+            _ => None,
+        })
+        .collect();
+    if candidates.is_empty() {
+        // بيئة من غير شبكة حقيقية (حاوية/CI): بنجرّب الـloopback بدل ما نسيبها بلا محاولة
+        candidates.extend(interfaces.iter().filter_map(|iface| match iface.addr {
+            IpAddr::V4(ip) if ip.is_loopback() => Some(ip),
+            _ => None,
+        }));
+    }
+    for ip in candidates {
+        if let Err(error) = socket2::SockRef::from(socket).set_multicast_if_v4(&ip) {
+            last = Some(error);
+            continue;
+        }
+        match socket.send_to(bytes, dest) {
+            Ok(_) => sent += 1,
+            Err(error) => last = Some(error),
+        }
+    }
+    if sent > 0 {
+        Ok(sent)
+    } else {
+        Err(last.unwrap_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::AddrNotAvailable,
+                "no IPv4 interface available for multicast",
+            )
+        }))
+    }
 }
 
 fn join_group(
@@ -861,26 +916,30 @@ impl Node {
         if let Some(socket) = self.discovery_socket.lock().unwrap().clone() {
             let announcement = Announcement::new(&self.identity, self.tcp_port(), "announce")?;
             let bytes = serde_json::to_vec(&announcement)?;
-            match socket.send_to(
+            match multicast_send(
+                socket.as_ref(),
                 &bytes,
                 SocketAddr::new(IpAddr::V4(OUR_MULTICAST_GROUP), DISCOVERY_PORT),
+                &list_interfaces(),
             ) {
-                Ok(_) => self.diagnostics.lock().unwrap().multicast_sent += 1,
+                Ok(sent) => self.diagnostics.lock().unwrap().multicast_sent += sent,
                 Err(error) => self.diag_error(format!("multicast announce failed: {error}")),
             }
         }
         if let Some(socket) = self.localsend_socket.lock().unwrap().clone() {
             let device = LocalSendDevice::ours(&self.identity, self.tcp_port(), Some(true));
             let bytes = serde_json::to_vec(&device)?;
-            match socket.send_to(
+            match multicast_send(
+                socket.as_ref(),
                 &bytes,
                 SocketAddr::new(IpAddr::V4(LOCALSEND_MULTICAST_GROUP), LOCALSEND_PORT),
+                &list_interfaces(),
             ) {
-                Ok(_) => {
+                Ok(sent) => {
                     self.diagnostics
                         .lock()
                         .unwrap()
-                        .localsend_announcements_sent += 1
+                        .localsend_announcements_sent += sent
                 }
                 Err(error) => {
                     self.diag_error(format!("LocalSend multicast announce failed: {error}"))
@@ -889,10 +948,14 @@ impl Node {
         }
         if let Some(socket) = self.mdns_socket.lock().unwrap().clone() {
             let response = mdns_response_packet(&self.mdns_advertisement());
-            let _ = socket.send_to(
+            if let Err(error) = multicast_send(
+                socket.as_ref(),
                 &response,
                 SocketAddr::new(IpAddr::V4(Ipv4Addr::new(224, 0, 0, 251)), MDNS_PORT),
-            );
+                &list_interfaces(),
+            ) {
+                self.diag_error(format!("mDNS announce failed: {error}"));
+            }
         }
         Ok(())
     }
@@ -924,15 +987,14 @@ impl Node {
     }
 
     fn tcp_subnet_probe(&self, targets: &[Ipv4Addr]) {
+        // قايمة الواجهات مرة واحدة: نداء النظام ده كان بيتكرر لكل هدف (٥١٢+ مرة) في المسح
+        let local_addrs: Vec<IpAddr> = list_interfaces().iter().map(|iface| iface.addr).collect();
         let mut endpoints = Vec::new();
         for target in targets {
             for port in &self.config.discovery_tcp_ports {
                 let endpoint = SocketAddr::new(IpAddr::V4(*target), *port);
                 if endpoint.port() == self.tcp_port()
-                    && (target.is_loopback()
-                        || list_interfaces()
-                            .iter()
-                            .any(|iface| iface.addr == IpAddr::V4(*target)))
+                    && (target.is_loopback() || local_addrs.contains(&IpAddr::V4(*target)))
                 {
                     continue;
                 }
@@ -1111,7 +1173,21 @@ impl Node {
         Ok(observed)
     }
 
+    /// مسح كامل. بيتقفل دايمًا: حتى لو أي مرحلة رجعت بخطأ، `finished_at_unix` بيتحط،
+    /// ومسحين متزامنين ما بيصفّروش اللقطة على بعض.
     pub fn refresh(&self, wait: Duration) -> Result<RefreshReport> {
+        let _serialized = self.refresh_lock.lock().unwrap();
+        let result = self.refresh_inner(wait);
+        {
+            let mut diag = self.diagnostics.lock().unwrap();
+            if diag.finished_at_unix.is_none() {
+                diag.finished_at_unix = Some(now_unix());
+            }
+        }
+        result
+    }
+
+    fn refresh_inner(&self, wait: Duration) -> Result<RefreshReport> {
         let refresh_started = Instant::now();
         let started = now_unix();
         {
@@ -1123,11 +1199,13 @@ impl Node {
         }
         self.announce_all()?;
         if let Some(socket) = self.mdns_socket.lock().unwrap().clone() {
-            match socket.send_to(
+            match multicast_send(
+                socket.as_ref(),
                 &mdns_query_packet(),
                 SocketAddr::new(IpAddr::V4(Ipv4Addr::new(224, 0, 0, 251)), MDNS_PORT),
+                &list_interfaces(),
             ) {
-                Ok(_) => self.diagnostics.lock().unwrap().mdns_queries_sent += 1,
+                Ok(sent) => self.diagnostics.lock().unwrap().mdns_queries_sent += sent,
                 Err(error) => self.diag_error(format!("mDNS query failed: {error}")),
             }
         }
