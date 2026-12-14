@@ -163,8 +163,8 @@ fun DevicePickerMenu(
                 )
                 .clip(RoundedCornerShape(22.dp))
                 .background(
-                    if (g.dark) Color(0xFF0F1115).copy(alpha = 0.94f)
-                    else Color.White.copy(alpha = 0.90f)
+                    if (g.dark) Color(0xFF06070A).copy(alpha = 0.97f)
+                    else Color(0xFFE4E8EE).copy(alpha = 0.95f)
                 )
                 .border(
                     width = 1.dp,
