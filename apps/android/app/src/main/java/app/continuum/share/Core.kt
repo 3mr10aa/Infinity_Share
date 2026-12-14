@@ -74,16 +74,89 @@ object NodeHolder {
         handle?.let { return it }
         val dataDir = File(ctx.filesDir, "continuum-share").apply { mkdirs() }
         val alias = Prefs.alias(ctx) ?: "Infinity"
-        val inbox = Prefs.inbox(ctx) ?: defaultInbox(ctx).absolutePath
-        File(inbox).mkdirs()
-        val h = NodeHandle(
-            dataDir.absolutePath, alias, inbox, Prefs.acceptLocalSend(ctx),
-            Prefs.port(ctx)?.toUShort()
-        )
-        h.setPinDigest(PinVault.load(ctx))
+        val inbox = resolveInbox(ctx)
+        val chosen = Prefs.port(ctx)
+        val h = try {
+            open(ctx, dataDir, alias, inbox, chosen)
+        } catch (first: Throwable) {
+            // النواة بتجرّب المنافذ اللي بعد الافتراضي بنفسها، فالوصول هنا معناه
+            // فشل حقيقي (صلاحية، قرص، أو منفذ المستخدم مشغول). بنجرّب منفذ عابر
+            // مرة واحدة بدل ما التطبيق يقف على شاشة البداية للأبد — إلا لو
+            // المستخدم اختار منفذ بنفسه، فاختياره ما بيتغيّرش من غير علمه.
+            android.util.Log.e("NodeHolder", "core init failed on port $chosen", first)
+            if (chosen != null) {
+                // منفذ المستخدم بقى مشغول (أو ما بقاش ينفع): بننساه، وإلا كل فتحة
+                // للتطبيق هتفشل من غير ما حد يقدر يصلّحه من جوه التطبيق نفسه —
+                // الكاتب الوحيد للقيمة دي كان الإعدادات، والإعدادات عايزة نود شغال.
+                Prefs.setPort(ctx, null)
+                retryDefault(ctx, dataDir, alias, inbox)
+            } else {
+                open(ctx, dataDir, alias, inbox, 0)
+            }
+        }
         handle = h
         return h
     }
+
+    /**
+     * مجلد استلام **قابل للكتابة فعلًا**.
+     *
+     * `mkdirs()` كان بيتنادى من غير فحص، فمجلد مش قابل للكتابة (صلاحية اتسحبت،
+     * أو مسار على تخزين اتشال) كان التطبيق يقوم عادي وكل استقبال يفشل بعدين.
+     * الترتيب: المسار اللي المستخدم اختاره، بعده مجلد التطبيق، وأخيرًا
+     * `filesDir/inbox` — ولو وصلنا لآخر واحد بنقولها **مرة واحدة** في العملية.
+     */
+    private fun resolveInbox(ctx: Context): String {
+        val preferred = Prefs.inbox(ctx)
+        for (path in listOfNotNull(preferred, defaultInbox(ctx).absolutePath)) {
+            val dir = File(path)
+            if ((dir.isDirectory || dir.mkdirs()) && dir.canWrite()) return dir.absolutePath
+        }
+        val fallback = File(ctx.filesDir, "inbox").apply { mkdirs() }
+        if (!inboxNoteShown) {
+            inboxNoteShown = true
+            val text = Strings.t(Prefs.lang(ctx), "inboxFallback")
+            android.util.Log.w("NodeHolder", "inbox fallback to ${fallback.absolutePath} (preferred=$preferred)")
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                runCatching {
+                    android.widget.Toast.makeText(ctx, text, android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        return fallback.absolutePath
+    }
+
+    /** مرة واحدة في العملية: التحذير من مجلد الاستلام ما يتكررش كل فتحة. */
+    @Volatile
+    private var inboxNoteShown = false
+
+    /**
+     * بعد نسيان منفذ المستخدم: المسار الافتراضي (النواة بتدوّر على منفذ حر)،
+     * وآخر حل منفذ عابر من النظام.
+     */
+    private fun retryDefault(
+        ctx: Context,
+        dataDir: File,
+        alias: String,
+        inbox: String,
+    ): NodeHandle = try {
+        open(ctx, dataDir, alias, inbox, null)
+    } catch (second: Throwable) {
+        android.util.Log.e("NodeHolder", "core init failed on the default port", second)
+        open(ctx, dataDir, alias, inbox, 0)
+    }
+
+    /** فتح النواة على منفذ محدّد (`null` = الافتراضي مع بحث النواة عن منفذ حر). */
+    private fun open(
+        ctx: Context,
+        dataDir: File,
+        alias: String,
+        inbox: String,
+        port: Int?,
+    ): NodeHandle =
+        NodeHandle(
+            dataDir.absolutePath, alias, inbox, Prefs.acceptLocalSend(ctx), port?.toUShort()
+        ).also { it.setPinDigest(PinVault.load(ctx)) }
 
     /**
      * إعادة تشغيل النواة على منفذ جديد عبر [PortController]، واللي بيتختبر بمسار الإنتاج نفسه.
@@ -545,6 +618,12 @@ sealed class PortApply {
     data class Applied(val port: Int?) : PortApply()
     data class Reverted(val previous: Int?, val error: String) : PortApply()
     data class Blocked(val reason: String) : PortApply()
+
+    /**
+     * المنفذ الجديد فشل **والرجوع للقديم فشل كمان**: مفيش نود شغال دلوقتي.
+     * ده مش «المنفذ فشل» — ده المحرّك واقف، والواجهة لازم تقول كده.
+     */
+    data class Failed(val previous: Int?, val error: String) : PortApply()
 }
 
 /**
@@ -570,6 +649,6 @@ class PortController(
         val rolled = boot(currentPort)
         save(currentPort)
         if (rolled.isSuccess) return PortApply.Reverted(currentPort, reason)
-        return PortApply.Reverted(currentPort, reason)
+        return PortApply.Failed(currentPort, rolled.exceptionOrNull()?.message ?: reason)
     }
 }

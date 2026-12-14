@@ -668,6 +668,9 @@ fun App(shared: MutableList<SharedItem>, wallpaperTick: Int = 0) {
 
     var node by remember { mutableStateOf<NodeHandle?>(null) }
     var nodeError by remember { mutableStateOf("") }
+    // رقم المحاولة: تغييره بيعيد تشغيل الـLaunchedEffect تحت، فالزرار في شاشة
+    // الانتظار بيحاول تاني من غير ما المستخدم يقفل التطبيق ويفتحه.
+    var initAttempt by remember { mutableStateOf(0) }
     // ورق الحائط: بيتقرا أول مرة وكل مرة التطبيق يرجع للمقدمة
     val wp = rememberWallpaper(wallpaperTick)
     val view = androidx.compose.ui.platform.LocalView.current
@@ -681,9 +684,16 @@ fun App(shared: MutableList<SharedItem>, wallpaperTick: Int = 0) {
             }
         }
     }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(initAttempt) {
+        if (node != null) return@LaunchedEffect
+        nodeError = ""
         try { node = withContext(Dispatchers.IO) { NodeHolder.init(ctx) } }
-        catch (e: Exception) { nodeError = e.message ?: "core failed" }
+        catch (e: Exception) {
+            // النص الخام (`v1=Address already in use (os error 98)`) عمره ما بيوصل
+            // للشاشة: بيتكتب في اللوج كامل، والمستخدم بيقرا جملة واحدة مفهومة.
+            android.util.Log.e("Infinity", "core init failed", e)
+            nodeError = Strings.t(lang, "coreError")
+        }
     }
     // استقبال الويب: بولينج واحد على مستوى التطبيق (مش جوه تبويب)، والجلسة بتكمّل
     // لوحدها بعد موت العملية لو المؤقّت ما خلصش.
@@ -756,8 +766,17 @@ fun App(shared: MutableList<SharedItem>, wallpaperTick: Int = 0) {
                             Modifier.size(96.dp).clip(RoundedCornerShape(20.dp))
                         )
                         Spacer(Modifier.height(16.dp))
-                        if (nodeError.isEmpty()) CircularProgressIndicator(color = g.cyan)
-                        else Text(nodeError, color = g.rose)
+                        if (nodeError.isEmpty()) {
+                            CircularProgressIndicator(color = g.cyan)
+                        } else {
+                            // مخرج من الشاشة دي: من غير الزرار ده كانت شاشة مسدودة
+                            // لو النواة ما قامتش، والمستخدم مش عنده غير إعادة تشغيل.
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(nodeError, color = g.rose)
+                                Spacer(Modifier.height(12.dp))
+                                ActionButton(g, t("retry"), true) { initAttempt++ }
+                            }
+                        }
                     }
                 } else {
                             val anim = android.provider.Settings.Global.getFloat(
@@ -1955,11 +1974,17 @@ fun DevicesTab(
                     Button(onClick = {
                         val c = String.format("%06d", Random.nextInt(0, 1000000))
                         myCode = c
-                        scope.launch { withContext(Dispatchers.IO) { node.setPairCode(c) } }
+                        // نود ميّت (فشل ربط، أو اتقفل) ما يوقّعش العملية: النداء
+                        // بيمر على FFI، وأي استثناء منه كان بيطلع للـmain thread.
+                        scope.launch {
+                            runCatching { withContext(Dispatchers.IO) { node.setPairCode(c) } }
+                        }
                     }) { Text(t("genCode")) }
                     if (code != null) OutlinedButton(onClick = {
                         myCode = null
-                        scope.launch { withContext(Dispatchers.IO) { node.setPairCode(null) } }
+                        scope.launch {
+                            runCatching { withContext(Dispatchers.IO) { node.setPairCode(null) } }
+                        }
                     }) { Text(t("stopCode")) }
                 }
             }

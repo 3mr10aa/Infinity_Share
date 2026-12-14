@@ -358,6 +358,44 @@ fn node_binds_the_requested_port() {
 
 /// منفذ مشغول: التشغيل بيفشل، وبعد ما نرجع للمنفذ القديم النواة بتربط وتشتغل عادي.
 #[test]
+fn default_port_falls_back_when_busy() {
+    use std::net::TcpListener;
+    let dir = tempfile::tempdir().unwrap();
+    let blocked = 53995u16;
+    let blocker = TcpListener::bind(("127.0.0.1", blocked)).unwrap();
+
+    let mut config = NodeConfig::new(dir.path().to_path_buf(), "FALLBACK");
+    config.bind_addr = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    config.tcp_port = blocked;
+    config.discovery_tcp_ports = vec![blocked];
+    // المستخدم ماختارش منفذ → مسموح نجرّب اللي بعده
+    config.allow_port_fallback = true;
+    let node = Node::open(config).unwrap();
+    node.start().expect("المنفذ المشغول مش يوقف النواة");
+    let bound = node.tcp_port();
+    assert_ne!(bound, blocked, "لازم نفتح منفذ تاني");
+
+    // التشخيص لازم يقول المطلوب واللي اتفتح فعلًا
+    let diag = node.diagnostics();
+    let tcp = diag
+        .listening
+        .iter()
+        .find(|entry| entry.name == "tcp")
+        .expect("حالة مستمع TCP لازم تتسجّل");
+    assert_eq!(tcp.port, blocked);
+    assert_eq!(tcp.bound_port, Some(bound));
+    assert!(tcp.ok);
+    // وملاحظة صريحة من غير لوج
+    assert!(
+        diag.notes.iter().any(|note| note.contains(&bound.to_string())),
+        "التبديل لازم يبان في الملاحظات: {:?}",
+        diag.notes
+    );
+    node.shutdown();
+    drop(blocker);
+}
+
+#[test]
 fn occupied_port_fails_and_previous_port_recovers() {
     use std::net::TcpListener;
     let dir = tempfile::tempdir().unwrap();

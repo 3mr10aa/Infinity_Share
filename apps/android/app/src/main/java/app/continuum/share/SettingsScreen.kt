@@ -794,18 +794,23 @@ fun SettingsTab(
                                     when (val check = validatePort(portDraft, port.toIntOrNull() ?: 53317)) {
                                         is PortCheck.Ok -> {
                                             val r = NodeHolder.applyPort(ctx, check.port, activeTransfers)
-                                            if (r is PortApply.Applied) {
-                                                port = check.port.toString(); portDialog = false
-                                                onNodeChanged()
-                                            } else {
-                                                // السبب الحقيقي بيوصل للمستخدم، مش «فشل» وبس
-                                                portMsg = when (r) {
-                                                    is PortApply.Blocked ->
-                                                        if (r.reason == "transfer-running") t("portBusyTransfer")
-                                                        else t("portFailed") + " · " + r.reason
-                                                    is PortApply.Reverted -> t("portFailed") + " · " + r.error
-                                                    else -> t("portFailed")
+                                            // الهاندل الحيّ اتغيّر في الحالتين: النجاح بيفتح
+                                            // نود جديد، والفشل بيسيب القديم مقفول. من غير
+                                            // النداء ده الواجهة بتفضل ماسكة نود ميّت.
+                                            onNodeChanged()
+                                            when (r) {
+                                                is PortApply.Applied -> {
+                                                    port = check.port.toString(); portDialog = false
                                                 }
+                                                // الرجوع للقديم فشل كمان: المحرّك واقف،
+                                                // ورسالة «المنفذ مشغول» هتكون كدبة هنا.
+                                                is PortApply.Failed -> portMsg = t("portNodeStopped")
+                                                // السبب الحقيقي بيوصل للمستخدم، مش «فشل» وبس
+                                                is PortApply.Blocked ->
+                                                    portMsg = if (r.reason == "transfer-running") t("portBusyTransfer")
+                                                    else t("portFailed") + " · " + r.reason
+                                                is PortApply.Reverted -> portMsg = t("portFailed") + " · " + r.error
+                                                else -> portMsg = t("portFailed")
                                             }
                                         }
                                         PortCheck.Unchanged -> portDialog = false

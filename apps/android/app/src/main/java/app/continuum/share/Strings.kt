@@ -70,7 +70,11 @@ object Strings {
             "nameSaved" to "تم حفظ الاسم", "ready" to "جاهز", "thisDevice" to "هذا الجهاز",
             "sendSelected" to "إرسال المحدد", "selected" to "محدد", "receivingOn" to "الاستقبال يعمل في الخلفية",
             "scanPairTitle" to "امسح كود الاقتران", "scanIpTitle" to "امسح كود العنوان", "scanHint" to "وجّه الكاميرا ناحية الكود، بيقرا لوحده.", "scanFlash" to "الفلاش", "scanClose" to "إغلاق", "scanPermDenied" to "المسح محتاج صلاحية الكاميرا. افتحها من إعدادات التطبيق.", "openSettings" to "افتح الإعدادات", "scanBadCode" to "الكود مفيهوش ٦ أرقام.", "scanBadIp" to "الكود مفيهوش عنوان IP.",
-            "receiveBg" to "الاستقبال في الخلفية", "receiveBgDesc" to "الاستقبال بيفضل شغال بعد ما تطلع من التطبيق. اقفله لو البطارية هَمّاك."
+            "receiveBg" to "الاستقبال في الخلفية", "receiveBgDesc" to "الاستقبال بيفضل شغال بعد ما تطلع من التطبيق. اقفله لو البطارية هَمّاك.",
+            "retry" to "جرّب تاني",
+            "coreError" to "مش قادر أشغّل المحرّك — اقفل التطبيق وافتحه تاني",
+            "portNodeStopped" to "المحرّك وقف — افتح التطبيق تاني",
+            "inboxFallback" to "مجلد الاستلام مش قابل للكتابة — بنستقبل في مجلد التطبيق"
         ),
         "en" to mapOf(
             "send" to "Send", "receive" to "Receive", "devices" to "Devices", "settings" to "Settings",
@@ -134,7 +138,11 @@ object Strings {
             "nameSaved" to "Name saved", "ready" to "Ready", "thisDevice" to "This device",
             "sendSelected" to "Send selected", "selected" to "selected", "receivingOn" to "Receiving in background",
             "scanPairTitle" to "Scan the pairing code", "scanIpTitle" to "Scan the address code", "scanHint" to "Point the camera at the code, it reads on its own.", "scanFlash" to "Flash", "scanClose" to "Close", "scanPermDenied" to "Scanning needs camera access. Turn it on in app settings.", "openSettings" to "Open settings", "scanBadCode" to "That code has no 6 digits.", "scanBadIp" to "That code has no IP address.",
-            "receiveBg" to "Receive in background", "receiveBgDesc" to "Receiving stays on after you leave the app. Turn it off if battery matters."
+            "receiveBg" to "Receive in background", "receiveBgDesc" to "Receiving stays on after you leave the app. Turn it off if battery matters.",
+            "retry" to "Try again",
+            "coreError" to "Couldn't start the engine — close the app and open it again",
+            "portNodeStopped" to "The engine stopped — reopen the app",
+            "inboxFallback" to "The receive folder isn't writable — receiving into the app's own folder"
         ),
         "fr" to mapOf(
             "send" to "Envoyer", "receive" to "Recevoir", "devices" to "Appareils", "settings" to "Réglages",
@@ -177,7 +185,11 @@ object Strings {
             "nameSaved" to "Nom enregistré", "ready" to "Prêt", "thisDevice" to "Cet appareil",
             "sendSelected" to "Envoyer la sélection", "selected" to "sélectionnés", "receivingOn" to "Réception en arrière-plan",
             "scanPairTitle" to "Scanner le code d'appairage", "scanIpTitle" to "Scanner le code d'adresse", "scanHint" to "Pointez la caméra vers le code, la lecture est automatique.", "scanFlash" to "Flash", "scanClose" to "Fermer", "scanPermDenied" to "Le scan nécessite l'accès à la caméra. Activez-le dans les réglages.", "openSettings" to "Ouvrir les réglages", "scanBadCode" to "Ce code ne contient pas 6 chiffres.", "scanBadIp" to "Ce code ne contient pas d'adresse IP.",
-            "receiveBg" to "Recevoir en arrière-plan", "receiveBgDesc" to "La réception reste active après avoir quitté l'app. Désactivez si la batterie compte."
+            "receiveBg" to "Recevoir en arrière-plan", "receiveBgDesc" to "La réception reste active après avoir quitté l'app. Désactivez si la batterie compte.",
+            "retry" to "Réessayer",
+            "coreError" to "Impossible de démarrer le moteur — fermez l'application et rouvrez-la",
+            "portNodeStopped" to "Le moteur s'est arrêté — rouvrez l'application",
+            "inboxFallback" to "Le dossier de réception n'est pas accessible en écriture — réception dans le dossier de l'application"
         ),
         "es" to mapOf(
             "send" to "Enviar", "receive" to "Recibir", "devices" to "Dispositivos", "settings" to "Ajustes",
@@ -220,7 +232,11 @@ object Strings {
             "nameSaved" to "Nombre guardado", "ready" to "Listo", "thisDevice" to "Este dispositivo",
             "sendSelected" to "Enviar selección", "selected" to "seleccionados", "receivingOn" to "Recibiendo en segundo plano",
             "scanPairTitle" to "Escanea el código de emparejamiento", "scanIpTitle" to "Escanea el código de dirección", "scanHint" to "Apunta la cámara al código, se lee solo.", "scanFlash" to "Flash", "scanClose" to "Cerrar", "scanPermDenied" to "Escanear necesita acceso a la cámara. Actívalo en los ajustes.", "openSettings" to "Abrir ajustes", "scanBadCode" to "Ese código no tiene 6 dígitos.", "scanBadIp" to "Ese código no tiene una dirección IP.",
-            "receiveBg" to "Recibir en segundo plano", "receiveBgDesc" to "La recepción sigue activa al salir de la app. Desactívalo si te importa la batería."
+            "receiveBg" to "Recibir en segundo plano", "receiveBgDesc" to "La recepción sigue activa al salir de la app. Desactívalo si te importa la batería.",
+            "retry" to "Reintentar",
+            "coreError" to "No se pudo iniciar el motor — cierra la app y ábrela otra vez",
+            "portNodeStopped" to "El motor se detuvo — vuelve a abrir la app",
+            "inboxFallback" to "La carpeta de recepción no se puede escribir — se recibe en la carpeta de la app"
         ),
         "tr" to mapOf(
             "send" to "Gönder", "receive" to "Al", "devices" to "Cihazlar", "settings" to "Ayarlar",
@@ -263,7 +279,11 @@ object Strings {
             "nameSaved" to "Ad kaydedildi", "ready" to "Hazır", "thisDevice" to "Bu cihaz",
             "sendSelected" to "Seçilenleri gönder", "selected" to "seçili", "receivingOn" to "Arka planda alınıyor",
             "scanPairTitle" to "Eşleştirme kodunu tara", "scanIpTitle" to "Adres kodunu tara", "scanHint" to "Kamerayı koda tut, kendi okur.", "scanFlash" to "Flaş", "scanClose" to "Kapat", "scanPermDenied" to "Tarama için kamera izni gerekiyor. Uygulama ayarlarından aç.", "openSettings" to "Ayarları aç", "scanBadCode" to "Bu kodda 6 rakam yok.", "scanBadIp" to "Bu kodda IP adresi yok.",
-            "receiveBg" to "Arka planda al", "receiveBgDesc" to "Uygulamadan çıkınca alma açık kalır. Pil önemliyse kapat."
+            "receiveBg" to "Arka planda al", "receiveBgDesc" to "Uygulamadan çıkınca alma açık kalır. Pil önemliyse kapat.",
+            "retry" to "Tekrar dene",
+            "coreError" to "Motor başlatılamadı — uygulamayı kapatıp yeniden aç",
+            "portNodeStopped" to "Motor durdu — uygulamayı yeniden aç",
+            "inboxFallback" to "Alma klasörüne yazılamıyor — uygulamanın kendi klasörüne alınıyor"
         ),
         "zh" to mapOf(
             "send" to "发送", "receive" to "接收", "devices" to "设备", "settings" to "设置",
@@ -306,7 +326,11 @@ object Strings {
             "nameSaved" to "名称已保存", "ready" to "就绪", "thisDevice" to "本设备",
             "sendSelected" to "发送所选", "selected" to "已选", "receivingOn" to "后台接收中",
             "scanPairTitle" to "扫描配对码", "scanIpTitle" to "扫描地址码", "scanHint" to "把摄像头对准二维码，自动识别。", "scanFlash" to "闪光灯", "scanClose" to "关闭", "scanPermDenied" to "扫描需要相机权限，请在应用设置中开启。", "openSettings" to "打开设置", "scanBadCode" to "该二维码不含 6 位数字。", "scanBadIp" to "该二维码不含 IP 地址。",
-            "receiveBg" to "后台接收", "receiveBgDesc" to "离开应用后仍保持接收。若在意电量可关闭。"
+            "receiveBg" to "后台接收", "receiveBgDesc" to "离开应用后仍保持接收。若在意电量可关闭。",
+            "retry" to "重试",
+            "coreError" to "无法启动引擎 — 请关闭应用后重新打开",
+            "portNodeStopped" to "引擎已停止 — 请重新打开应用",
+            "inboxFallback" to "接收文件夹不可写 — 改为接收至应用文件夹"
         )
     )
     fun t(lang: String, key: String): String =
