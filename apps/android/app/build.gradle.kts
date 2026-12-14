@@ -57,7 +57,8 @@ android {
             // نسخة تحقق جانبية: معرّف مختلف ومفتاح اختبار مختلف، مش بتلمس 0.3.1
             applicationId = "app.continuum.share.dev"
             versionCode = 105
-            versionName = "0.3.2-dev"
+            // نسخة الاختبار بتحمل أول ٧ حروف من الكوميت، عشان يبان أي بناء على الجهاز.
+            versionName = "0.3.2-dev-" + ((project.findProperty("devVersionSuffix") as String?) ?: "local")
             signingConfig = signingConfigs.getByName("dev")
             resValue("string", "app_name", "Infinity Dev")
         }
