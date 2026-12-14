@@ -668,6 +668,9 @@ fun App(shared: MutableList<SharedItem>, wallpaperTick: Int = 0) {
 
     var node by remember { mutableStateOf<NodeHandle?>(null) }
     var nodeError by remember { mutableStateOf("") }
+    // رقم المحاولة: تغييره بيعيد تشغيل الـLaunchedEffect تحت، فالزرار في شاشة
+    // الانتظار بيحاول تاني من غير ما المستخدم يقفل التطبيق ويفتحه.
+    var initAttempt by remember { mutableStateOf(0) }
     // ورق الحائط: بيتقرا أول مرة وكل مرة التطبيق يرجع للمقدمة
     val wp = rememberWallpaper(wallpaperTick)
     val view = androidx.compose.ui.platform.LocalView.current
@@ -681,7 +684,9 @@ fun App(shared: MutableList<SharedItem>, wallpaperTick: Int = 0) {
             }
         }
     }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(initAttempt) {
+        if (node != null) return@LaunchedEffect
+        nodeError = ""
         try { node = withContext(Dispatchers.IO) { NodeHolder.init(ctx) } }
         catch (e: Exception) { nodeError = e.message ?: "core failed" }
     }
@@ -756,8 +761,17 @@ fun App(shared: MutableList<SharedItem>, wallpaperTick: Int = 0) {
                             Modifier.size(96.dp).clip(RoundedCornerShape(20.dp))
                         )
                         Spacer(Modifier.height(16.dp))
-                        if (nodeError.isEmpty()) CircularProgressIndicator(color = g.cyan)
-                        else Text(nodeError, color = g.rose)
+                        if (nodeError.isEmpty()) {
+                            CircularProgressIndicator(color = g.cyan)
+                        } else {
+                            // مخرج من الشاشة دي: من غير الزرار ده كانت شاشة مسدودة
+                            // لو النواة ما قامتش، والمستخدم مش عنده غير إعادة تشغيل.
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(nodeError, color = g.rose)
+                                Spacer(Modifier.height(12.dp))
+                                ActionButton(g, t("retry"), true) { initAttempt++ }
+                            }
+                        }
                     }
                 } else {
                             val anim = android.provider.Settings.Global.getFloat(
