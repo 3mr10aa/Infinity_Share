@@ -130,6 +130,11 @@ object WifiDirectLink {
     private var advertiseAlias: String? = null
     private var serviceRequestAdded = false
     private var localServiceAdded = false
+    /**
+     * نفس الكائن اللي سجّلناه. `removeLocalService` بياخد الخدمة نفسها مش
+     * المستمع بس، فبنحتفظ بيها عشان نقدر نشيلها بالظبط.
+     */
+    private var localServiceInfo: WifiP2pDnsSdServiceInfo? = null
     /** مين مستني خدمة معيّنة تظهر، والمهلة. */
     private var serviceWanted: String? = null
     private var serviceWaiter: ((String?) -> Unit)? = null
@@ -492,10 +497,12 @@ object WifiDirectLink {
         advertiseAlias = null
         val mgr = manager
         val ch = channel
-        if (mgr != null && ch != null && localServiceAdded) {
-            runCatching { mgr.removeLocalService(ch, null) }
+        val info = localServiceInfo
+        if (mgr != null && ch != null && info != null && localServiceAdded) {
+            runCatching { mgr.removeLocalService(ch, info, null) }
         }
         localServiceAdded = false
+        localServiceInfo = null
     }
 
     private fun applyAdvertise() {
@@ -512,6 +519,7 @@ object WifiDirectLink {
         // الكود السداسي **مش** بيتحط هنا: اللي بيعلن نفسه على الرابط مش المفروض
         // يقول الكود بتاعه لأي حد شايفه — الكود في الـQR بس.
         val info = WifiP2pDnsSdServiceInfo.newInstance(serviceInstanceName(c), SERVICE_TYPE, txt)
+        localServiceInfo = info
         mgr.addLocalService(ch, info, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
                 try {
@@ -729,12 +737,16 @@ object WifiDirectLink {
     private fun dropServices() {
         val mgr = manager
         val ch = channel
+        val info = localServiceInfo
         if (mgr != null && ch != null) {
-            runCatching { if (localServiceAdded) mgr.removeLocalService(ch, null) }
+            if (localServiceAdded && info != null) {
+                runCatching { mgr.removeLocalService(ch, info, null) }
+            }
             runCatching { if (serviceRequestAdded) mgr.clearServiceRequests(ch, null) }
             runCatching { mgr.setDnsSdResponseListeners(ch, null, null) }
         }
         localServiceAdded = false
+        localServiceInfo = null
         serviceRequestAdded = false
         main.removeCallbacks(servicePoll)
         serviceWanted = null
