@@ -688,7 +688,12 @@ fun App(shared: MutableList<SharedItem>, wallpaperTick: Int = 0) {
         if (node != null) return@LaunchedEffect
         nodeError = ""
         try { node = withContext(Dispatchers.IO) { NodeHolder.init(ctx) } }
-        catch (e: Exception) { nodeError = e.message ?: "core failed" }
+        catch (e: Exception) {
+            // النص الخام (`v1=Address already in use (os error 98)`) عمره ما بيوصل
+            // للشاشة: بيتكتب في اللوج كامل، والمستخدم بيقرا جملة واحدة مفهومة.
+            android.util.Log.e("Infinity", "core init failed", e)
+            nodeError = Strings.t(lang, "coreError")
+        }
     }
     // استقبال الويب: بولينج واحد على مستوى التطبيق (مش جوه تبويب)، والجلسة بتكمّل
     // لوحدها بعد موت العملية لو المؤقّت ما خلصش.
