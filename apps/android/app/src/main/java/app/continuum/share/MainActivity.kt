@@ -104,20 +104,29 @@ object RealWindowBlur {
     var on by mutableStateOf(false)
 }
 
+/** نصف قطر تمويه النافذة (أندرويد ١٢+). ثابت — مش بيتغيّر مع دورة حياة الشاشة. */
+private const val WINDOW_BLUR_RADIUS = 64
+
 class MainActivity : ComponentActivity() {
     private val shared = mutableStateListOf<SharedItem>()
     // بيتغيّر كل مرة نرجع للمقدمة، فالخلفية بتقرا ورق الحائط من جديد
     private val wallpaperTick = androidx.compose.runtime.mutableIntStateOf(0)
 
+    /** آخر نصف قطر تمويه اتظبط على النافذة — بنكتب بس لما يتغيّر فعلًا. */
+    private var appliedBlurRadius = -1
+
     /** تمويه النظام ورا النافذة: بيشتغل بس لو الـcompositor مفعّله، ومفيش أي التقاط شاشة. */
     private fun applyWindowBlur(enabled: Boolean) {
         runCatching {
-            // النافذة نفسها شفافة في الحالتين: البلور اللي بنرسمه جوه التطبيق هو الخلفية،
-            // ومفيش داعي لخلفية سودا مصمتة ورا المحتوى (كانت بتعمل شريط أسود تحت الستاتس بار).
-            if (enabled) window.setBackgroundBlurRadius(64) else window.setBackgroundBlurRadius(0)
-            window.setBackgroundDrawable(
-                android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
-            )
+            // الفرق الوحيد بين الحالتين هو نصف القطر. خلفية النافذة بتتظبط مرة واحدة في
+            // onCreate ومش بتتلمس هنا: إعادة كتابة الـbackground هنا كانت بتخلي النظام
+            // يعيد رسم خلفية النافذة في نفس اللحظة اللي النظام بيلغي/يرجّع فيها التمويه
+            // (يعني عند الخروج والدخول)، فبتبان لمحة معتمة بدل الزجاج.
+            val radius = if (enabled) WINDOW_BLUR_RADIUS else 0
+            if (radius != appliedBlurRadius) {
+                appliedBlurRadius = radius
+                window.setBackgroundBlurRadius(radius)
+            }
             RealWindowBlur.on = enabled
         }
     }
@@ -734,8 +743,18 @@ fun App(shared: MutableList<SharedItem>, wallpaperTick: Int = 0) {
                 AppGlassLayer(g, wp)
                 val n = node
                 if (n == null) {
+                    // شاشة الانتظار دي هي اللي كانت بتتحسب «أنيميشن الدخول»: كانت بترسم
+                    // R.drawable.app_icon — الأيقونة القديمة (قرص أسود) — فوق الزجاج،
+                    // فاللون الغالب على أول ثانية كان أسود مش زجاج.
+                    // دلوقتي بترسم ic_brand: نفس العلامة على بلاطة زجاج فاتحة، زي أيقونة
+                    // التطبيق الحالية بالظبط، ونفس اللي في الإعدادات.
                     Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-                        Image(painterResource(R.drawable.app_icon), null, Modifier.size(96.dp))
+                        // البلاطة في ic_brand مستديرة بـ٧٨px من ٣٨٤ (= ٢٠dp عند ٩٦dp)،
+                        // وأركان الملف سودا مصمتة — القص ده اللي بيمنع مربع أسود حوالين العلامة.
+                        Image(
+                            painterResource(R.drawable.ic_brand), null,
+                            Modifier.size(96.dp).clip(RoundedCornerShape(20.dp))
+                        )
                         Spacer(Modifier.height(16.dp))
                         if (nodeError.isEmpty()) CircularProgressIndicator(color = g.cyan)
                         else Text(nodeError, color = g.rose)

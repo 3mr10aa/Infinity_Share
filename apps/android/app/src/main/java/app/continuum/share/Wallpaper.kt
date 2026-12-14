@@ -40,6 +40,21 @@ import kotlinx.coroutines.withContext
 
 private const val WP_W = 64
 
+/** ملف كاش صغير (64px عرضًا) لآخر ورق حائط مقروء + سطوعه. */
+private const val CACHE_FILE = "wallpaper-cache.png"
+private const val CACHE_LUMA = "wallpaperCacheLuma"
+private const val APP_PREFS = "infinity"
+
+/**
+ * آخر ورق اتحمّل في نفس العملية.
+ *
+ * الورق بيتقرا في الخلفية، وأول فريم كان بيترسم من غير طبقة خلفية خالص — ولإن نافذة
+ * التطبيق مش translucent في الواقع، الفريم ده كان بيطلع أسود (نفس العيب اللي الوصف
+ * اللي فوق بيحكيه). الكاش ده بيدي أول فريم خلفية جاهزة بدل الأسود.
+ */
+@Volatile
+private var memoryCache: Wallpaper? = null
+
 /** ورق الحائط المموّه + سطوع أفتح منطقة فيه (p90 في sRGB). null معناها النظام مش سامح نقراه. */
 class Wallpaper(val image: ImageBitmap?, val luma: Float)
 
@@ -52,8 +67,38 @@ fun loadWallpaper(ctx: Context): Wallpaper? = runCatching {
     val small = Bitmap.createScaledBitmap(src, WP_W, h, true)
     val luma = p90Luma(small)
     val ready = if (Build.VERSION.SDK_INT >= 31) small else boxBlur(small, 18)
-    Wallpaper(ready.asImageBitmap(), luma)
+    Wallpaper(ready.asImageBitmap(), luma).also { wp ->
+        memoryCache = wp
+        saveCache(ctx, ready, luma)
+    }
 }.getOrNull()
+
+/** بيحفظ البلور الصغير على القرص عشان التشغيل الجاي يبدأ بخلفية جاهزة مش أسود. */
+private fun saveCache(ctx: Context, bitmap: Bitmap, luma: Float) {
+    runCatching {
+        java.io.File(ctx.cacheDir, CACHE_FILE).outputStream().use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        ctx.getSharedPreferences(APP_PREFS, Context.MODE_PRIVATE)
+            .edit().putFloat(CACHE_LUMA, luma).apply()
+    }
+}
+
+/**
+ * آخر ورق معروف من غير أي قراءة جديدة: من الذاكرة، وإلا من الكاش على القرص.
+ * مفيش صلاحيات ومفيش WallpaperManager هنا — ملف ٦٤px في cacheDir التطبيق.
+ */
+fun cachedWallpaper(ctx: Context): Wallpaper? {
+    memoryCache?.let { return it }
+    return runCatching {
+        val file = java.io.File(ctx.cacheDir, CACHE_FILE)
+        if (!file.isFile) return null
+        val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath) ?: return null
+        val luma = ctx.getSharedPreferences(APP_PREFS, Context.MODE_PRIVATE)
+            .getFloat(CACHE_LUMA, 0.5f)
+        Wallpaper(bitmap.asImageBitmap(), luma).also { memoryCache = it }
+    }.getOrNull()
+}
 
 private fun drawableToBitmap(d: Drawable?): Bitmap? {
     if (d == null) return null
@@ -244,7 +289,8 @@ fun AppGlassLayer(g: Glass, wp: Wallpaper?, modifier: Modifier = Modifier) {
 @Composable
 fun rememberWallpaper(tick: Int): Wallpaper? {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    var wp by remember { mutableStateOf<Wallpaper?>(null) }
+    // أول قيمة بتيجي من الكاش فورًا — مش null — عشان أول فريم ما يطلعش من غير خلفية.
+    var wp by remember { mutableStateOf(cachedWallpaper(ctx)) }
     LaunchedEffect(tick) {
         val loaded = withContext(Dispatchers.IO) { runCatching { loadWallpaper(ctx) }.getOrNull() }
         if (loaded != null) wp = loaded
