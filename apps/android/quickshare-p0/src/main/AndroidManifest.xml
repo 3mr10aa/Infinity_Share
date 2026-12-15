@@ -53,14 +53,6 @@
             </intent-filter>
         </receiver>
 
-        <!-- زرار «إيقاف» في الإشعار: يقفل المفتاح ويوقف الخدمة. -->
-        <receiver
-            android:name=".QuickShareStopReceiver"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="app.infinity.quickshare.p0.STOP" />
-            </intent-filter>
-        </receiver>
 
         <!-- تشغيل عند بدء العملية، وبس لو المفتاح مفتوح (بيقرا المفتاح الأول). -->
         <provider

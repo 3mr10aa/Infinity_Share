@@ -43,8 +43,12 @@ object Prefs {
     /** ترتيب كروت شاشة الإرسال — محفوظ كنص مفصول بفواصل. */
     fun cardOrder(ctx: Context) = p(ctx).getString("sendCardOrder", null)
     fun setCardOrder(ctx: Context, v: String) = p(ctx).edit().putString("sendCardOrder", v).apply()
-    /** استقبال LocalSend مقفول افتراضيًا: مفيش استقبال من غير ما المستخدم يفعّله. */
-    fun acceptLocalSend(ctx: Context) = p(ctx).getBoolean("acceptLocalSend", false)
+    /**
+     * استقبال LocalSend — **مفتوح افتراضيًا** (زي LocalSend نفسه): أي تطبيق LocalSend
+     * على نفس الشبكة يقدر يبعتلنا. اللي بيحمي هو رمز الاستلام ([PinVault]) لو
+     * المستخدم حطّه، والمفتاح في الإعدادات لو حب يقفله.
+     */
+    fun acceptLocalSend(ctx: Context) = p(ctx).getBoolean("acceptLocalSend", true)
     fun setAcceptLocalSend(ctx: Context, v: Boolean) =
         p(ctx).edit().putBoolean("acceptLocalSend", v).apply()
     /**
@@ -55,6 +59,13 @@ object Prefs {
     fun receiveBg(ctx: Context) = p(ctx).getBoolean("receiveBg", true)
     fun setReceiveBg(ctx: Context, v: Boolean) =
         p(ctx).edit().putBoolean("receiveBg", v).apply()
+    /** التاب المفتوح، بمفتاحه النصي (`send`/`receive`/`camera`/`devices`/`settings`). */
+    fun tab(ctx: Context) = p(ctx).getString("tab", null)
+    fun setTab(ctx: Context, v: String) = p(ctx).edit().putString("tab", v).apply()
+    /** النظام وقّف خدمة الاستقبال بنفسه (حد أندرويد 15) — بتظهر ملاحظة في الإعدادات. */
+    fun receiveStoppedBySystem(ctx: Context) = p(ctx).getBoolean("recvStopped", false)
+    fun setReceiveStoppedBySystem(ctx: Context, v: Boolean) =
+        p(ctx).edit().putBoolean("recvStopped", v).apply()
     /** وقت انتهاء جلسة استقبال الويب (ثواني يونكس) — 0 = مفيش جلسة. */
     fun webdropExpiresAt(ctx: Context) = p(ctx).getLong("webdropExpiresAt", 0L)
     fun setWebdropExpiresAt(ctx: Context, v: Long) =
@@ -197,8 +208,36 @@ data class Device(
      * `null` في كل الأجهزة اللي بتيجي من النواة.
      */
     val p2pAddress: String? = null,
+    /**
+     * كل الطرق اللي الجهاز ده بيتوصل بيها. الصف الواحد ممكن يكون له أكتر من
+     * بروتوكول (نواة + Quick Share مثلًا)، وده مش تكرار — ده جهاز واحد باختيارات.
+     */
+    val protocols: Set<Proto> = setOf(Proto.CORE),
+    /** بيانات جهاز Quick Share لو الصف ده بيتوصل بيه كمان. */
+    val qsEndpointId: String? = null,
+    val qsHost: String? = null,
+    val qsPort: Int? = null,
+    val qsName: String? = null,
 ) {
     val endpoint: String? get() = endpoints.firstOrNull()
+
+    /** هل الجهاز ده بيتبعت له بالبروتوكول ده دلوقتي؟ */
+    fun canSend(proto: Proto): Boolean = when (proto) {
+        Proto.CORE -> paired
+        Proto.LOCAL_SEND -> localsend && endpoint != null
+        Proto.QUICK_SHARE -> qsEndpointId != null && qsHost != null
+        Proto.WIFI_DIRECT -> p2pAddress != null
+    }
+
+    /** هدف الإرسال لبروتوكول معيّن، أو null لو مش متاح. */
+    fun target(proto: Proto): String? = when {
+        !canSend(proto) -> null
+        proto == Proto.CORE -> deviceId
+        proto == Proto.LOCAL_SEND -> endpoint?.let { "ls:$it" }
+        proto == Proto.QUICK_SHARE -> qsEndpointId?.let { "qs:$it" }
+        proto == Proto.WIFI_DIRECT -> p2pAddress?.let { P2P_TARGET_PREFIX + it }
+        else -> null
+    }
 
     /**
      * هدف الإرسال:
@@ -207,16 +246,35 @@ data class Device(
      *  - مربوط: معرّف الجهاز زي ما هو.
      *  - LocalSend: `ls:<endpoint>`.
      */
+    /**
+     * الصف ده جهاز نواة؟ معرّف جهاز النواة مشتق من المفتاح العام، وأجهزة
+     * LocalSend الأجنبية معرّفها `localsend:<بصمة>` — فده الفرق اللي بيفصل
+     * جهازنا عن جهاز تطبيق تاني على نفس الشبكة.
+     */
+    val coreCapable: Boolean
+        get() = !deviceId.startsWith(LOCALSEND_ID_PREFIX) && (paired || endpoint != null)
+
+    /**
+     * هدف الإرسال — **مسارنا الأول** (قرار Amr): أي صف ليه هوية نواة بيتبعت
+     * عليه، مربوط أو مش مربوط (الاقتران بيتعرض في مكانه). Quick Share و
+     * LocalSend بقوا اختيارات صريحة، مش السقوط الصامت لجهاز مش مربوط.
+     */
     val sendTarget: String? get() = when {
+        coreCapable -> deviceId
+        localsend && endpoint != null -> "ls:$endpoint"
+        // Quick Share اتشال من التوجيه بقرار Amr (مؤقتًا). الكود فاضل في الشجرة
+        // نايم ومش بيتنادى؛ الصف اللي مالوش عنوان نواة بيقول السبب بدل ما
+        // يسقط على بروتوكول تاني.
         p2pAddress != null -> P2P_TARGET_PREFIX + p2pAddress
-        paired -> deviceId
-        localsend -> endpoint?.let { "ls:$it" }
         else -> null
     }
 
     companion object {
         /** بادئة هدف الإرسال لجهاز اتشاف بـWi-Fi Direct. */
         const val P2P_TARGET_PREFIX = "p2p:"
+
+        /** بادئة معرّف جهاز LocalSend أجنبي (مش نواة) — من `node.rs`. */
+        const val LOCALSEND_ID_PREFIX = "localsend:"
     }
 }
 
@@ -386,6 +444,9 @@ fun ltrRun(s: String): String = "\u2068" + s + "\u2069"
  */
 fun whyOf(t: Throwable?, lang: String): String {
     if (t != null) android.util.Log.w("Infinity", "whyOf", t)
+    // سبب النواة الحقيقي بيتحوّل لمفتاح مفهوم بدل ما يضيع: الرسائل دي هي اللي
+    // بتقول للمستخدم يعمل إيه بالظبط (اقتران، تحديث، كود غلط، شبكة).
+    whyOfText(t?.message, lang).takeIf { it.isNotEmpty() }?.let { return it }
     val key = when (t) {
         null -> "failed"
         is java.net.SocketTimeoutException -> "whyTimeout"
@@ -406,6 +467,28 @@ fun whyOfText(raw: String?, lang: String): String {
     android.util.Log.w("Infinity", raw)
     val r = raw.lowercase()
     val key = when {
+        r.contains("no-apk-for-device") -> "whyNoApk"
+        r.contains("rejected:") || r.contains("refused") && r.contains("quick") -> "whyQsRejected"
+        r.contains("quickshare peer is gone") -> "whyQsPeerGone"
+        r.contains("quickshare text is not wired") -> "whyQsText"
+        r.contains("cancelled") && r.contains("quick") -> "whyQsCancelled"
+        r.contains("too large") -> "whyTooLarge"
+        r.contains("incomplete download") -> "whyIncomplete"
+        r.contains("pairing is not open") || r.contains("pairing-closed") -> "whyPairingClosed"
+        r.contains("pairing code proof failed") || r.contains("wrong code") -> "whyBadCode"
+        r.contains("is not a paired known device") || r.contains("matched 0 paired")
+            || r.contains("unpaired device") || r.contains("not-paired") -> "whyNotPaired"
+        r.contains("no known endpoint") -> "whyNoEndpoint"
+        r.contains("fingerprint") || r.contains("identity differs") -> "whyIdentity"
+        r.contains("no ipv4") || r.contains("no non-loopback") -> "whyNoNetwork"
+        // فئات الفشل اللي كانت بتطلع برسالة عامة: لكل واحدة سبب باسمها.
+        r.contains("tls") || r.contains("certificate") || r.contains("handshake") -> "whyTls"
+        r.contains("auth") || r.contains("proof") || r.contains("signature invalid") -> "whyAuth"
+        r.contains("hash") || r.contains("chunk") -> "whyChunk"
+        r.contains("no space") || r.contains("enospc") || r.contains("disk full") -> "whySpace"
+        r.contains("permission denied") || r.contains("read-only") || r.contains("write failed")
+            || r.contains("io error") -> "whyDisk"
+        r.contains("stale") || r.contains("endpoint is gone") || r.contains("unreachable endpoint") -> "whyStale"
         r.contains("timeout") || r.contains("timed out") -> "whyTimeout"
         r.contains("refused") || r.contains("unreachable") || r.contains("network") -> "whyNetwork"
         r.contains("unknown host") || r.contains("dns") || r.contains("connect") -> "whyNetwork"

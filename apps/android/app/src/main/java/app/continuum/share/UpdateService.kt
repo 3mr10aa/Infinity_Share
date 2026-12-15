@@ -65,61 +65,19 @@ class UpdateService : Service() {
 
     private fun t(key: String) = Strings.t(Prefs.lang(this), key)
 
-    private fun buildNotification(pct: Int?, done: Boolean): Notification {
-        val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE
-        )
-        val text =
-            when {
-                done -> t("updateReady")
-                pct != null -> t("downloading") + " $pct%"
-                else -> t("downloading")
-            }
-        val b = NotificationCompat.Builder(this, CHANNEL)
-            .setContentTitle(t("updates"))
-            .setContentText(text)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentIntent(open)
-            .setOngoing(!done)
-            .setOnlyAlertOnce(true)
-        if (!done) {
-            b.setProgress(100, pct ?: 0, pct == null)
-        }
-        return b.build()
-    }
-
     private fun startForegroundNow() {
-        val nm = getSystemService(NotificationManager::class.java)
-        nm?.createNotificationChannel(
-            NotificationChannel(CHANNEL, t("updates"), NotificationManager.IMPORTANCE_LOW)
-        )
-        val n = buildNotification(null, false)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceCompat.startForeground(
-                this, NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-            )
-        } else {
-            startForeground(NOTIF_ID, n)
-        }
-    }
-
-    private fun notifyProgress(pct: Int) {
-        runCatching {
-            getSystemService(NotificationManager::class.java)?.notify(NOTIF_ID, buildNotification(pct, false))
-        }
+        // إشعار الخدمة الوحيد المخفي — مفيش تقدم ومفيش «التحديث جاهز»:
+        // الحالة موجودة في UpdateState والإعدادات بتعرضها.
+        Notifications.startForeground(this, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC, NOTIF_ID)
     }
 
     private suspend fun download(url: String) {
         UpdateState.begin()
         val dest = File(cacheDir, UPDATE_FILE)
         try {
-            withTimeout(DOWNLOAD_TIMEOUT_MS) {
-                Updater.download(url, dest) { done, total ->
-                    UpdateState.progress(done, total)
-                    UpdateState.pct?.let { notifyProgress(it) }
-                }
-            }
+            // مفيش سقف زمني ثابت للتنزيل: Updater بيراقب السكون (٣٠ ثانية
+            // من غير بايت) ويفشل. تنزيل بطيء بس شغال مبيتقصش.
+            Updater.download(url, dest) { done, total -> UpdateState.progress(done, total) }
             UpdateState.ready(dest)
         } catch (timeout: TimeoutCancellationException) {
             UpdateState.failed(t("updFailed"))
@@ -129,13 +87,6 @@ class UpdateService : Service() {
             UpdateState.failed(e.message?.takeIf { it.isNotBlank() } ?: t("updFailed"))
         } finally {
             runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
-            if (UpdateState.phase == UpdateState.Phase.READY) {
-                // التنزيل خلص: إشعار عادي (مش في المقدمة) بيفضل لحد ما المستخدم يفتح التطبيق.
-                runCatching {
-                    getSystemService(NotificationManager::class.java)
-                        ?.notify(NOTIF_ID, buildNotification(100, true))
-                }
-            }
             stopSelf()
         }
     }

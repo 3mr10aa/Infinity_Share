@@ -249,7 +249,7 @@ private fun FavoriteRow(
                 PresenceDot(g, d.presence)
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    presenceText(lang, d),
+                    presenceText(lang, d) + protoText(lang, d),
                     color = g.mute.copy(alpha = if (reachable) 1f else 0.6f),
                     fontSize = 11.5.sp,
                     maxLines = 1,

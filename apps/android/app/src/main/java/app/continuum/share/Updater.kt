@@ -2,6 +2,7 @@ package app.continuum.share
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -63,6 +64,40 @@ object Updater {
         return 0
     }
 
+    /** رموز المعمارية اللي ممكن تظهر في اسم الملف. */
+    private val ABI_TOKENS = listOf(
+        "arm64-v8a", "arm64", "aarch64",
+        "armeabi-v7a", "armeabi", "armv7", "armhf",
+        "x86_64", "x64", "x86",
+    )
+
+    /** رموز معمارية واحدة، الأشهر في أسماء الملفات الأول. */
+    private fun tokensFor(abi: String): List<String> = when (abi.lowercase()) {
+        "arm64-v8a" -> listOf("arm64-v8a", "arm64", "aarch64")
+        "armeabi-v7a" -> listOf("armeabi-v7a", "armeabi", "armv7", "armhf")
+        "x86_64" -> listOf("x86_64", "x64")
+        "x86" -> listOf("x86")
+        else -> listOf(abi.lowercase())
+    }
+
+    /**
+     * ترتيب الملف بالنسبة للجهاز: **أقل = أنسب**. `null` = الملف بيخص معمارية
+     * الجهاز مش بيدعمها، فما ينفعش ننزّله أصلًا.
+     *
+     * الترتيب بيتبع [abis] نفسه (Build.SUPPORTED_ABIS مرتب بالأفضلية)، والملف اللي
+     * مفيهوش أي رمز معمارية بيتعامل كملف شامل وبيكون آخر الاختيارات. قبل كده كان
+     * أول ملف .apk هو اللي بيتاخد، وأي اسم فيه "arm64" بس هو اللي بيتفضّل — يعني
+     * ممكن ينزّل ملف معمارية تانية ويفشل عند التثبيت أو يشتغل بالغلط.
+     */
+    fun assetRank(name: String, abis: List<String>): Int? {
+        val n = name.lowercase()
+        if (ABI_TOKENS.none { n.contains(it) }) return abis.size   // شامل
+        for ((i, abi) in abis.withIndex()) {
+            if (tokensFor(abi).any { n.contains(it) }) return i
+        }
+        return null
+    }
+
     /** قراءة الإصدارات واختيار أصل الـAPK المناسب. */
     fun check(repoInput: String, current: String): Result {
         return try {
@@ -70,6 +105,9 @@ object Updater {
         val arr = JSONArray(http("https://api.github.com/repos/$repo/releases"))
         if (arr.length() == 0) return Result.None
         val cur = verParts(current) ?: listOf(0)
+        val abis = Build.SUPPORTED_ABIS.toList()
+        // شفنا ملفات APK في الإصدارات الأحدث بس مفيش ولا واحد بيشتغل على المعمارية دي
+        var sawApk = false
         var bestVer: List<Int>? = null
         var bestTag = ""
         var bestAsset: JSONObject? = null
@@ -82,42 +120,63 @@ object Updater {
             if (verCmp(ver, cur) <= 0) continue          // never offer a downgrade or the same version
             val assets = rel.optJSONArray("assets") ?: continue
             var pick: JSONObject? = null
+            var bestRank = Int.MAX_VALUE
             for (j in 0 until assets.length()) {
                 val a = assets.getJSONObject(j)
-                val n = a.optString("name", "").lowercase()
-                if (n.endsWith(".apk")) { pick = a; if (n.contains("arm64")) break }
+                val n = a.optString("name", "")
+                if (!n.lowercase().endsWith(".apk")) continue
+                val rank = assetRank(n, abis) ?: continue   // ملف لمعمارية الجهاز مش بيدعمها
+                if (rank < bestRank) { bestRank = rank; pick = a }
             }
-            val a = pick ?: continue
+            if (pick == null) { sawApk = true; continue }
+            val a = pick
             if (bestVer == null || verCmp(ver, bestVer) > 0) {
                 bestVer = ver
                 bestTag = tag
                 bestAsset = a
             }
         }
-        val a = bestAsset ?: return Result.UpToDate
+        val a = bestAsset ?: return if (sawApk) Result.Failed("no-apk-for-device") else Result.UpToDate
         Result.Found(bestTag, a.optString("browser_download_url"), a.optString("name"), a.optLong("size"))
     } catch (e: Exception) { Result.Failed(e.message ?: "فشل الاتصال") }
     }
+
+    /** لو مفيش بايت وصل في المدة دي، التنزيل واقف مش بطيء. */
+    private const val IDLE_STALL_MS = 30_000L
+
+    /** سقف حجم ملف التحديث: أكبر من كده بيترفض قبل ما يتكتب على القرص. */
+    const val MAX_BYTES = 250L * 1024 * 1024
 
     fun download(url: String, dest: File, onProgress: ((Long, Long) -> Unit)? = null): File {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15000
         c.readTimeout = 30000
         c.setRequestProperty("User-Agent", "continuum-share-android")
+        // التنزيل بيمشي على ملف مؤقت، والملف النهائي بيتكتب بس بعد ما التنزيل يخلص
+        // ويطابق الطول المعلن. قبل كده كان بيكتب على الوجهة على طول: تنزيل مقطوع
+        // كان بيسيب ملف ناقص في مكان الملف الجاهز.
+        val tmp = File(dest.absoluteFile.parentFile, dest.name + ".part")
         try {
             if (c.responseCode !in 200..299) throw RuntimeException("HTTP " + c.responseCode)
-            dest.parentFile?.mkdirs()
+            tmp.parentFile?.mkdirs()
             val total = c.contentLengthLong
+            if (total > MAX_BYTES) throw java.io.IOException("too large: $total bytes")
             var done = 0L
             var lastPct = -2
             c.inputStream.use { inp ->
-                dest.outputStream().use { out ->
+                tmp.outputStream().use { out ->
                     val buf = ByteArray(64 * 1024)
+                    var lastByte = android.os.SystemClock.elapsedRealtime()
                     while (true) {
                         val n = inp.read(buf)
                         if (n < 0) break
+                        if (n > 0) lastByte = android.os.SystemClock.elapsedRealtime()
+                        if (android.os.SystemClock.elapsedRealtime() - lastByte > IDLE_STALL_MS) {
+                            throw java.io.IOException("stalled")
+                        }
                         out.write(buf, 0, n)
                         done += n
+                        if (done > MAX_BYTES) throw java.io.IOException("too large: more than $MAX_BYTES bytes")
                         if (onProgress != null) {
                             // بنبلّغ بس لما النسبة تتغير، مش كل بلوك
                             val pct = if (total > 0) (done * 100 / total).toInt() else -1
@@ -126,6 +185,18 @@ object Updater {
                     }
                 }
             }
+            // الطول المعلن لازم يطابق اللي وصل فعلًا. لو السيرفر ما بعتش Content-Length
+            // (total <= 0) مفيش مطابقة ممكنة، وده بيبان من فحص التوقيع وقت التثبيت.
+            if (total > 0 && done != total) {
+                throw java.io.IOException("incomplete download: $done of $total bytes")
+            }
+            if (dest.exists() && !dest.delete()) {
+                throw java.io.IOException("cannot replace existing " + dest.name)
+            }
+            if (!tmp.renameTo(dest)) throw java.io.IOException("cannot rename " + tmp.name)
+        } catch (e: Throwable) {
+            runCatching { tmp.delete() }
+            throw e
         } finally { c.disconnect() }
         return dest
     }

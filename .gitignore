@@ -14,6 +14,8 @@ apps/desktop/dist/
 apps/android/.gradle/
 apps/android/build/
 apps/android/app/build/
+# أي مجلد build في أي موديول (core-protocol، service-android، quickshare-p0، discovery-android)
+**/build/
 apps/android/local.properties
 apps/android/.nettest/
 *.iml

@@ -30,10 +30,12 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import app.infinity.quickshare.p0.QuickShareInboxService
 import app.infinity.quickshare.p0.QuickSharePrefs
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
@@ -293,6 +296,53 @@ fun SettingSection(g: Glass, title: String, content: @Composable ColumnScope.() 
     }
 }
 
+/** صفحة إشعارات التطبيق في إعدادات النظام — الحاجة الوحيدة اللي بتفتح الإذن. */
+/** استثناء توفير البطارية: النظام هو مصدر الحقيقة، مش تفضيل محفوظ عندنا. */
+fun batteryExemptNow(ctx: Context): Boolean = runCatching {
+    (ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
+        .isIgnoringBatteryOptimizations(ctx.packageName)
+}.getOrDefault(false)
+
+/**
+ * فتح شاشة «غير مقيّد» للتطبيق. بنجرّب النافذة المباشرة الأول (بتفتح على
+ * التطبيق نفسه)، ولو الجهاز رفضها بنفتح قايمة استثناءات البطارية. مفيش أي
+ * طلب إذن في الحالتين: ده إعداد بيشغّله المستخدم بإيده.
+ */
+fun openBatterySettings(ctx: Context) {
+    runCatching {
+        ctx.startActivity(
+            Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                .setData(Uri.parse("package:" + ctx.packageName))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }.onFailure {
+        runCatching {
+            ctx.startActivity(
+                Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+}
+
+fun openNotificationSettings(ctx: Context) {
+    runCatching {
+        ctx.startActivity(
+            Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }.onFailure {
+        runCatching {
+            ctx.startActivity(
+                Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(Uri.parse("package:" + ctx.packageName))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+}
+
 @Composable
 fun SettingsTab(
     g: Glass, lang: String, setLang: (String) -> Unit,
@@ -345,11 +395,32 @@ fun SettingsTab(
     // فشل تبديل «إخفاء الجهاز» بيتكتب في سطر الصف بدل ما يضيع
     var hideNote by remember { mutableStateOf("") }
     var receiveBg by remember { mutableStateOf(Prefs.receiveBg(ctx)) }
+    // استقبال LocalSend — مفتوح افتراضيًا. الحالة من التفضيلات، والنواة الحيّة
+    // بتتغيّر مع كل تبديل (setAcceptLocalsend) مش التفضيلات بس.
+    var lsRecv by remember { mutableStateOf(Prefs.acceptLocalSend(ctx)) }
     // Quick Share — مفتاح واحد بيشغّل تلاتة مع بعض: إعلان BLE، سجل mDNS،
     // ومستقبل Quick Share نفسه. مقفول افتراضيًا، وبيفضل شغال لحد ما المستخدم يقفله.
     var bleQs by remember { mutableStateOf(QuickShareBle.enabled(ctx)) }
     // Wi-Fi Direct — مقفول افتراضيًا، ومفيش أي اتصال تلقائي
     var wifiDirect by remember { mutableStateOf(WifiDirectLink.enabled(ctx)) }
+
+    // التطبيق **مش بيطلب** إذن الإشعارات أبدًا (قرار Amr). الإذن بيتفتح من إعدادات
+    // النظام بس، والسطر تحت بيفسّر ده وبيوصل للمكان اللي بيتفتح منه.
+    // بنقرا الحالة كل مرة الشاشة ترجع للمقدمة، عشان ترجع من الإعدادات تبقى محدّثة.
+    var notifTick by remember { mutableStateOf(0) }
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) notifTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val notifAllowed = remember(notifTick) {
+        androidx.core.app.NotificationManagerCompat.from(ctx).areNotificationsEnabled()
+    }
+    // استثناء البطارية: من النظام، وبيتقرا تاني كل مرة الشاشة ترجع للمقدمة.
+    var batteryExempt by remember(notifTick) { mutableStateOf(batteryExemptNow(ctx)) }
 
     // ---- التحديثات ----
     var cur by remember { mutableStateOf("") }
@@ -523,6 +594,22 @@ fun SettingsTab(
                     }
                 }
                 SettingDivider(g)
+                SettingRow(
+                    g, t("lsRecv"), subtitle = t("lsRecvHint"),
+                    control = {
+                        Switch(
+                            checked = lsRecv,
+                            onCheckedChange = { v ->
+                                lsRecv = v
+                                Prefs.setAcceptLocalSend(ctx, v)
+                                // النواة اللي شغالة دلوقتي، مش التفضيلات بس: التبديل
+                                // بيسري على طول من غير إعادة تشغيل التطبيق.
+                                runCatching { NodeHolder.handle?.setAcceptLocalsend(v) }
+                            }
+                        )
+                    }
+                )
+                SettingDivider(g)
                 Box {
                     SettingRow(
                         g, t("pin"),
@@ -591,97 +678,58 @@ fun SettingsTab(
                 )
                 SettingDivider(g)
                 SettingRow(
-                    g, t("receiveBg"), subtitle = t("receiveBgDesc"),
+                    g, t("recvBgTitle"), subtitle = t("recvBgHint"),
                     control = {
                         Switch(
                             checked = receiveBg,
-                            onCheckedChange = { v -> receiveBg = v; Prefs.setReceiveBg(ctx, v) }
-                        )
-                    }
-                )
-                SettingDivider(g)
-                SettingRow(
-                    g, t("bleQs"),
-                    subtitle = t("bleQsDesc") +
-                        (if (ShareEngine.note.isNotEmpty()) " · " + t(ShareEngine.note) else "") +
-                        (if (QuickShareBle.note.isNotEmpty()) " · " + t(QuickShareBle.note) else "") +
-                        (if (QuickShareMdns.note.isNotEmpty()) " · " + t(QuickShareMdns.note) else "") +
-                        (if (QuickShareBrowser.note.isNotEmpty()) " · " + t(QuickShareBrowser.note) else "") +
-                        // الأجهزة اللي شفناها إحنا بنفس النوع — الاتجاه التاني
-                        (if (bleQs) " · " + t("qsPeers") + " " + QuickShareBrowser.peers.size else "") +
-                        // معرّف الإعلان: هو اللي بيبان في قايمة Quick Share جانب الاسم.
-                        // لو ظهرت هويتين للجهاز في القايمة، يبقى فيه مصدر إعلان تاني برّه التطبيق ده.
-                        (if (bleQs) " · " + String(QuickShareBle.endpointId(ctx), Charsets.US_ASCII) else ""),
-                    control = {
-                        Switch(
-                            checked = bleQs,
                             onCheckedChange = { v ->
-                                bleQs = v
-                                // مفتاح واحد = كل اللهجات مع بعض. القرار كله في ShareEngine،
-                                // ومفيش لهجة بتقرر لوحدها إنها «شغالة».
-                                ShareEngine.setEnabled(ctx, v)
-                                if (v) {
-                                    (ctx as? android.app.Activity)?.let { act ->
-                                        androidx.core.app.ActivityCompat.requestPermissions(
-                                            act, QuickShareBle.neededPermissions(), 9
-                                        )
-                                    }
-                                }
+                                receiveBg = v
+                                Prefs.setReceiveBg(ctx, v)
+                                // المستخدم شاف الحالة بنفسه: نمسح ملاحظة وقف النظام
+                                Prefs.setReceiveStoppedBySystem(ctx, false)
+                                // مفيش طلب إذن هنا ولا في أي مكان تاني: الإذن
+                                // بيتفتح من إعدادات النظام بس.
+                                Unit
                             }
                         )
                     }
                 )
-                SettingDivider(g)
-                SettingRow(
-                    g, t("wdToggle"),
-                    subtitle = t("wdToggleDesc") +
-                        (if (WifiDirectLink.note.isNotEmpty()) " · " + t(WifiDirectLink.noteTextKey()) else "") +
-                        (if (WifiDirectLink.lastError.isNotEmpty()) " · " + WifiDirectLink.lastError else ""),
-                    control = {
-                        Switch(
-                            checked = wifiDirect,
-                            onCheckedChange = { v ->
-                                wifiDirect = v
-                                WifiDirectLink.setEnabled(ctx, v)
-                                // طلب الصلاحية من دوسة المستخدم بس (مش من الـlifecycle)، ومحمي
-                                if (v) runCatching {
-                                    (ctx as? android.app.Activity)?.let { act ->
-                                        androidx.core.app.ActivityCompat.requestPermissions(
-                                            act, WifiDirectLink.neededPermissions(), 10
-                                        )
-                                        // التشغيل فورًا: الإعدادات بتتعرض جوه نفس النشاط، فمفيش
-                                        // onResume جديد بعد الدوسة — من غير السطر ده المفتاح يتفتح
-                                        // والاكتشاف يفضل واقف لحد ما المستخدم يطلع ويرجع.
-                                        WifiDirectLink.start(act, node)
-                                    }
-                                }
-                            }
-                        )
-                    }
-                )
-                // صلاحية/خدمات موقع ناقصة؟ مفتاح واحد يوديه للمكان الصح بدل رسالة مبهمة
-                if (wifiDirect &&
-                    (WifiDirectLink.note == "wdPermission" || WifiDirectLink.note == "wdLocationOff")
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        ActionButton(g, t("openSettings")) {
-                            openWifiDirectSettings(ctx, WifiDirectLink.note == "wdLocationOff")
-                        }
-                    }
-                }
-                if (wifiDirect) {
-                    // سطر المساعدة: اسم جهاز الـP2P بيجي من اسم الجهاز في إعدادات أندرويد
+                if (Prefs.receiveStoppedBySystem(ctx)) {
                     Text(
-                        t("wdNameHint"), color = g.mute, fontSize = 11.5.sp,
-                        modifier = Modifier.padding(bottom = 6.dp)
+                        t("recvStoppedBySystem"),
+                        color = g.rose,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                     )
-                    SettingDivider(g)
-                    WifiDirectPeers(g, lang, WifiDirectLink.peers, WifiDirectLink.busyAddress) { addr ->
-                        WifiDirectLink.connect(addr)
+                }
+                SettingDivider(g)
+                // اختياري بالكامل: بيوسّع عمر الاستقبال في الخلفية، ومفيش إذن بيتطلب.
+                SettingRow(
+                    g, t("batteryTitle"), subtitle = t("batteryHint"),
+                    control = {
+                        if (batteryExempt) Chip(g, t("batteryAllowed"))
+                        else ActionButton(g, t("batteryOpen")) { openBatterySettings(ctx) }
                     }
+                )
+                // سطر دايم: الطلبات والتطبيق مقفول محتاجة إشعارات مفتوحة من النظام،
+                // والتطبيق مش بيطلبها بنفسه. الزرار بيوصل لصفحة إشعارات التطبيق.
+                Text(
+                    t("qsNotifyOff"),
+                    color = if (notifAllowed) g.mute else g.rose,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp)
+                )
+                TextButton(
+                    onClick = { openNotificationSettings(ctx) },
+                    modifier = Modifier.padding(horizontal = 2.dp)
+                ) { Text(t("openNotifSettings"), fontSize = 12.5.sp) }
+                // Quick Share اتشال من الواجهة كلها بقرار Amr (مؤقتًا): مفيش
+                // مفتاح ولا صف ولا إشارة ليه. الكود فاضل في الشجرة نايم
+                // (QuickShareBle / QuickShareMdns / QuickShareBrowser / p0)
+                // ومش بيتنادى من أي مكان في الواجهة.
+                SettingDivider(g)
+                WifiDirectPeers(g, lang, WifiDirectLink.peers, WifiDirectLink.busyAddress) { addr ->
+                    WifiDirectLink.connect(addr)
                 }
             }
         }
@@ -995,9 +1043,27 @@ fun SettingsTab(
         androidx.compose.ui.window.Dialog(onDismissRequest = { showSupport = false }) {
             Box(
                 Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Color.Black.copy(alpha = 0.94f))
-                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (g.dark) 0.145f else 0.90f),
+                                Color.White.copy(alpha = if (g.dark) 0.055f else 0.66f),
+                                Color.White.copy(alpha = if (g.dark) 0.095f else 0.78f)
+                            )
+                        )
+                    )
+                    .border(
+                        1.dp,
+                        Brush.linearGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (g.dark) 0.34f else 0.95f),
+                                Color.White.copy(alpha = if (g.dark) 0.08f else 0.35f),
+                                Color.White.copy(alpha = if (g.dark) 0.22f else 0.70f)
+                            )
+                        ),
+                        RoundedCornerShape(28.dp)
+                    )
                     .padding(12.dp)
             ) {
                 // البطاقة أصل داخل المشروع، وبتتقري من assets عشان تفضل بنفس بكسلاتها بالظبط

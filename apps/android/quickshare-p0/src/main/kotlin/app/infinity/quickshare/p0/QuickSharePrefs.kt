@@ -33,10 +33,62 @@ public object QuickSharePrefs {
     private const val KEY_LEGACY_ENABLED = "receive_enabled"
     private const val KEY_LEGACY_EXPIRES_AT = "receive_expires_at_ms"
 
-    /** المفتاح لوحده. مفيش أي اعتبار للوقت: مفتوح = إحنا بنستقبل. */
+    /**
+     * أسماء الملفات اللي وصلت عن طريق Quick Share.
+     *
+     * الملفات بتنزل في نفس مجلد استلام التطبيق (زي النواة)، فالسجل ده هو الطريقة
+     * الوحيدة نعرف بيها الملف جه من أنهي بروتوكول. محدود بآخر ١٠٠ اسم.
+     */
+    private const val KEY_RECEIVED = "qsReceivedNames"
+
+    public fun recordReceived(context: Context, name: String) {
+        val app = appPrefs(context)
+        val list = (app.getString(KEY_RECEIVED, "") ?: "").split("\n").filter { it.isNotBlank() }
+        val next = (listOf(name) + list.filter { it != name }).take(100)
+        app.edit().putString(KEY_RECEIVED, next.joinToString("\n")).apply()
+    }
+
+    private const val KEY_LAST_ATTEMPT = "qsLastAttempt"
+
+    /** علامة «قفلناه مرة واحدة» عند إزالة Quick Share — بتمنع أي ترقية من رجوعه. */
+    private const val KEY_FORCED_OFF = "qsForcedOff_0_4_13"
+
+    /**
+     * آخر طلب استقبال وصل فعلًا، وأي فرع اتنفّذ. بيتكتب من الخدمة نفسها — مش
+     * من التطبيق — عشان يفضل موجود حتى لو التطبيق كان مقفول أو في الخلفية.
+     */
+    public fun recordAttempt(context: Context, line: String) {
+        appPrefs(context).edit().putString(KEY_LAST_ATTEMPT, line).apply()
+    }
+
+    public fun lastAttempt(context: Context): String? =
+        appPrefs(context).getString(KEY_LAST_ATTEMPT, null)
+
+    public fun receivedNames(context: Context): Set<String> =
+        (appPrefs(context).getString(KEY_RECEIVED, "") ?: "")
+            .split("\n").filter { it.isNotBlank() }.toSet()
+
+    /**
+     * المفتاح لوحده. مفيش أي اعتبار للوقت: مفتوح = إحنا بنستقبل.
+     *
+     * **مقفول افتراضيًا.** Quick Share اتشال من التطبيق بأمر Amr، ومفيش واجهة
+     * بتفتحه، فمستقبل شغال في الخلفية من غير أي وسيلة لإقفاله حاجة مرفوضة.
+     */
     public fun keyOn(context: Context): Boolean {
         val app = appPrefs(context)
         migrateLegacyKey(context, app)
+        // إقفال لمرة واحدة لكل نسخة موجودة (تثبيت جديد أو ترقية): أي قيمة «مفتوح»
+        // محفوظة من نسخة قديمة بتتحوّل مقفولة مرة واحدة بالعلامة دي. من غيرها،
+        // جهاز كان المفتاح مفتوح فيه بيفضل مستقبل بعد الترقية. بعد أول قراءة
+        // القيمة المحفوظة هي الحقيقة، والعلامة بتمنع التكرار.
+        if (!app.contains(KEY_FORCED_OFF)) {
+            app.edit()
+                .putBoolean(KEY_SWITCH, false)
+                .putBoolean(KEY_FORCED_OFF, true)
+                .apply()
+            clearLegacy(context)
+            return false
+        }
         return app.getBoolean(KEY_SWITCH, false)
     }
 
@@ -62,7 +114,10 @@ public object QuickSharePrefs {
         // بتخلّي الترقية تخلص: بعدها `contains` بيرجع true والمفتاح القديم ما
         // بيتقراش تاني، مهما كان اللي فيه. من غير الكتابة دي كان كل نداء قراءة
         // بيعيد الترقية من الأول.
-        app.edit().putBoolean(KEY_SWITCH, legacy).apply()
+        // الترقية ما بترجّعش Quick Share للشغل: بتتنقل مرة واحدة **مقفولة**،
+        // حتى لو المفتاح القديم كان مفتوح. الأمر بإزالة Quick Share أحدث من
+        // أي اختيار قديم، ومفيش واجهة تفتحه تاني.
+        app.edit().putBoolean(KEY_SWITCH, false).apply()
         clearLegacy(context)
     }
 

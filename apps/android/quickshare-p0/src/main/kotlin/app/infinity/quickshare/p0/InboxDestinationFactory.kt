@@ -24,6 +24,8 @@ private const val MAX_NAME_ATTEMPTS = 1000
  */
 public class InboxDestinationFactory(
     private val inboxDir: File,
+    /** بيتنادى باسم الملف النهائي بعد نجاح النقل — التطبيق بيسجّل بيه مصدر الملف. */
+    private val onCommit: (String) -> Unit = {},
 ) : FileDestinationFactory {
     // بنحتفظ بالاسم المطلوب بس. الاسم النهائي بيتحجز وقت الاكتمال، مش وقت
     // الفتح: أي اسم بنختاره بدري ممكن يتاخد قبل ما النقل يخلص.
@@ -53,6 +55,7 @@ public class InboxDestinationFactory(
             return false
         }
         val renamed = runCatching { entry.part.renameTo(reserved) }.getOrDefault(false)
+        if (renamed) runCatching { onCommit(reserved.name) }
         if (!renamed) {
             // البلاسهولدر ده بتاعنا إحنا — مسحه مش مسح لملف مستخدم. الـ.part
             // بيفضل في مكانه (بايتات النقل كاملة) لحد ما يتشخّص.

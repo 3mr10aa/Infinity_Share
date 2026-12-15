@@ -38,13 +38,13 @@ object IdleShutdown {
 
     private val timeout = Runnable {
         armed = false
-        val ctx = app
-        if (ctx == null || active.get() != 0 || foreground != 0) return@Runnable
-        // Wi-Fi Direct مفتوح = فيه لينك P2P حيّ، وإيقاف الخدمة بيقطع النود اللي
-        // شايله في صمت. الاختيار ده صريح من المستخدم، فبيسيب الخدمة شغالة.
-        // (الاستقبال في الخلفية مش استثناء هنا بقى: هو الافتراضي، والمؤقت هو اللي
-        // بيحدد امتى نقفل.)
-        if (WifiDirectLink.enabled(ctx)) { arm(); return@Runnable }
+        val ctx = app ?: return@Runnable
+        if (foreground > 0) return@Runnable              // التطبيق مفتوح، مفيش كلام
+        if (active.get() > 0) { ActivityClock.touch(); arm(); return@Runnable }   // نقل شغال
+        if (ActivityClock.idleMs() < IDLE_MS) { arm(); return@Runnable }          // فيه نشاط جديد
+        // المفتاح مفتوح: منقفش. إعادة التسليح كل ٥ دقايق كفحص رخيص، ومفيش أي
+        // شغل في الخلفية غير إننا سامعين.
+        if (Prefs.receiveBg(ctx)) { arm(); return@Runnable }
         // فحص واحد وقت الإغلاق (مش polling): هل فيه استقبال جاري؟
         //  - جلسة WebDrop مفتوحة
         //  - أو ملف بيتكتب في مجلد الاستلام دلوقتي (استقبال LocalSend مالوش إشارة في النواة)
@@ -74,6 +74,7 @@ object IdleShutdown {
         application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
                 foreground++
+                ActivityClock.touch()
                 cancel()
             }
 
@@ -82,7 +83,10 @@ object IdleShutdown {
                 if (foreground == 0) arm()
             }
 
-            override fun onActivityResumed(activity: Activity) = cancel()
+            override fun onActivityResumed(activity: Activity) {
+                ActivityClock.touch()
+                cancel()
+            }
 
             override fun onActivityCreated(activity: Activity, state: Bundle?) {}
             override fun onActivityPaused(activity: Activity) {}
@@ -94,11 +98,13 @@ object IdleShutdown {
     /** نقل بدأ (إرسال ملف/مجلد/نص). */
     fun transferStarted() {
         active.incrementAndGet()
+        ActivityClock.touch()
         cancel()
     }
 
     /** نقل خلص — نجح أو فشل، الحالتين بيعدّوا من هنا. */
     fun transferFinished() {
+        ActivityClock.touch()
         if (active.decrementAndGet() <= 0) {
             active.set(0)
             if (foreground == 0) arm()
@@ -116,6 +122,7 @@ object IdleShutdown {
         if (armed || active.get() > 0 || foreground > 0) return
         armed = true
         main.removeCallbacks(timeout)
-        main.postDelayed(timeout, IDLE_MS)
+        val remaining = (IDLE_MS - ActivityClock.idleMs()).coerceAtLeast(0L)
+        main.postDelayed(timeout, remaining)
     }
 }

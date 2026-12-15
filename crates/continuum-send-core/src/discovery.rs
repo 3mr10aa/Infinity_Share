@@ -109,6 +109,10 @@ pub struct DiscoveryDiagnostics {
     pub localsend_registers_received: usize,
     pub errors: Vec<String>,
     pub notes: Vec<String>,
+    /// آخر طلب استقبال وصل للنواة، ومين بعته، وإيه اللي حصل له.
+    /// بيتحط من مسار الاستقبال نفسه، وبيتعرض في تاب الاستقبال في التطبيق.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_inbound: Option<String>,
 }
 
 impl DiscoveryDiagnostics {

@@ -24,6 +24,8 @@ public class QuickShareConsentReceiver : BroadcastReceiver() {
         val connection = QuickShareConsentRegistry.take(requestId) ?: return
         Log.i(TAG, if (accepted) "المستخدم قبل الاستقبال" else "المستخدم رفض الاستقبال")
         connection.submitUserConsent(accepted)
+        if (!accepted) QuickShareInboxService.noteRefusal(QuickShareInboxService.REASON_DECLINED)
+        runCatching { QuickShareConsentUi.dismiss?.invoke(requestId) }
         QuickShareConsentNotifier.cancel(context)
     }
 

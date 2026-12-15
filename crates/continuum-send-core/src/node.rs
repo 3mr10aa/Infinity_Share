@@ -38,6 +38,8 @@ pub struct NodeConfig {
     /// منفذ). منفذ المستخدم المختار **لازم** يفشل بصوت عالي: عليه مبني مسار
     /// الرجوع في `PortController` ورسالة «المنفذ مشغول».
     pub allow_port_fallback: bool,
+    /// إعلان mDNS عبر خدمة NSD بتاعة النظام بدل سوكيت المحرك (وضع التعايش مع Quick Share).
+    pub mdns_advertise_via_nsd: bool,
 }
 
 impl NodeConfig {
@@ -50,10 +52,11 @@ impl NodeConfig {
             tcp_port: DEFAULT_TCP_PORT,
             inbox,
             pair_code: None,
-            accept_localsend: false,
+            accept_localsend: true,
             localsend_pin: None,
             discovery_tcp_ports: vec![DEFAULT_TCP_PORT],
             allow_port_fallback: false,
+            mdns_advertise_via_nsd: true,
         }
     }
 }
@@ -151,12 +154,18 @@ struct LocalSendSession {
     files: HashMap<String, LocalSendPendingFile>,
 }
 
+/// أقصى عدد منافذ بنتعلّمها من إعلانات الأجهزة التانية (الفحص مش بيتوسّع أكتر).
+const MAX_LEARNED_PORTS: usize = 4;
+
 pub struct Node {
     config: NodeConfig,
     identity: Identity,
     store: Store,
     transfers: TransferStore,
     actual_port: Mutex<u16>,
+    /// آخر طلب استقبال (نص جاهز للعرض). منفصل عن `diagnostics` لأن العدادات
+    /// بتتصفّر مع كل مسح، وده لازم يفضل.
+    last_inbound: Mutex<Option<String>>,
     observations: Mutex<HashMap<String, ObservedDevice>>,
     localsend_observations: Mutex<HashMap<String, (LocalSendDevice, SocketAddr, u64)>>,
     diagnostics: Mutex<DiscoveryDiagnostics>,
@@ -180,6 +189,10 @@ pub struct Node {
     hidden: AtomicBool,
     shutdown: AtomicBool,
     started: AtomicBool,
+    /// منافذ اتعلّمت من إعلانات الأجهزة التانية: جهاز نواته على منفذ احتياطي
+    /// (53318) كان بيتشاف بالإعلان ويفضل برّه الفحص، فالتشخيص يقول صفر ردود
+    /// وهو موجود. سقف صغير عن قصد: الفحص مش بيوسّع شبكة المنافذ.
+    learned_ports: Mutex<Vec<u16>>,
 }
 
 impl Node {
@@ -195,6 +208,7 @@ impl Node {
         diagnostics.interfaces = list_interfaces().iter().map(|i| i.label()).collect();
         Ok(Arc::new(Self {
             actual_port: Mutex::new(config.tcp_port),
+            last_inbound: Mutex::new(None),
             pair_code: Mutex::new(config.pair_code.clone()),
             config,
             identity,
@@ -218,6 +232,7 @@ impl Node {
             hidden: AtomicBool::new(false),
             shutdown: AtomicBool::new(false),
             started: AtomicBool::new(false),
+            learned_ports: Mutex::new(Vec::new()),
         }))
     }
 
@@ -341,6 +356,7 @@ impl Node {
         let mut diag = self.diagnostics.lock().unwrap().clone();
         // حالة السوكيتات مش جزء من المسح، فبتتحط في كل لقطة من مكانها
         diag.listening = self.bind_status.lock().unwrap().clone();
+        diag.last_inbound = self.last_inbound.lock().unwrap().clone();
         diag
     }
 
@@ -384,6 +400,22 @@ impl Node {
                 if error.kind() == std::io::ErrorKind::AddrInUse
                     && self.config.allow_port_fallback =>
             {
+                // نفس النسخة اللي كانت شغالة قبل ثانية ممكن تكون لسه بتقفل
+                // المستمع بتاعها (الخدمة بتقف وتقوم من جديد). قبل كده كنا
+                // بنروح على المنفذ اللي بعده فورًا، فالجهاز يفتح 53318 ويفضل
+                // عليه، والطرف التاني بيدوّر عليه في 53317. بنستنى المنفذ شوية
+                // الأول — ده اللي بيمنع النظام من إنه يقاتل نفسه على نفس المنفذ.
+                for _ in 0..20 {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    if let Ok(listener) =
+                        TcpListener::bind(SocketAddr::new(self.config.bind_addr, requested))
+                    {
+                        let bound = listener.local_addr()?.port();
+                        *self.actual_port.lock().unwrap() = bound;
+                        self.record_bind("tcp", requested, Some(bound), None);
+                        return Ok(listener);
+                    }
+                }
                 for offset in 1..=Self::PORT_FALLBACK_RANGE {
                     let port = match requested.checked_add(offset) {
                         Some(port) if port != 0 => port,
@@ -457,6 +489,16 @@ impl Node {
         Ok(())
     }
 
+    /// يسجّل آخر طلب استقبال: مين، وإيه اللي حصل له. بيتنادى من مسار
+    /// الاستقبال نفسه، فيبان على شاشة الاستقبال حتى لو التطبيق كان مقفول.
+    fn note_inbound(&self, text: impl Into<String>) {
+        let stamp = {
+            let secs = now_unix();
+            format!("{:02}:{:02}", (secs / 3600) % 24, (secs / 60) % 60)
+        };
+        *self.last_inbound.lock().unwrap() = Some(format!("{stamp} · {}", text.into()));
+    }
+
     fn diag_error(&self, error: String) {
         self.diagnostics.lock().unwrap().error(error);
     }
@@ -488,10 +530,39 @@ impl Node {
                 &observed.via,
             );
         }
+        let endpoint = observed.endpoint;
         self.observations
             .lock()
             .unwrap()
             .insert(observed.info.device_id.clone(), observed);
+        // المنفذ اللي الطرف التاني فتحه فعلًا بيدخل قايمة الفحص من اللحظة دي،
+        // وبنفحص عنوانه على طول بدل ما نستنى الدورة الجاية.
+        if let IpAddr::V4(ip) = endpoint.ip() {
+            if self.learn_port(endpoint) {
+                self.tcp_subnet_probe(&[ip]);
+            }
+        }
+    }
+
+    /// بيسجّل منفذ جهاز شفناه (بحد أقصى [MAX_LEARNED_PORTS]) وبيرجّع true لو
+    /// ده منفذ جديد محتاج فحص فوري.
+    fn learn_port(&self, endpoint: SocketAddr) -> bool {
+        let port = endpoint.port();
+        if port == 0 || port == self.tcp_port() {
+            return false;
+        }
+        if self.config.discovery_tcp_ports.contains(&port) {
+            return false;
+        }
+        let mut ports = self.learned_ports.lock().unwrap();
+        if ports.contains(&port) {
+            return false;
+        }
+        if ports.len() >= MAX_LEARNED_PORTS {
+            return false;
+        }
+        ports.push(port);
+        true
     }
 
     fn observe_localsend(&self, device: LocalSendDevice, endpoint: SocketAddr, via: &str) {
@@ -589,8 +660,12 @@ fn bind_udp_reuse(port: u16) -> Result<UdpSocket> {
         Some(socket2::Protocol::UDP),
     )?;
     socket.set_reuse_address(true)?;
+    // مش بنستخدم set_reuse_port على 5353: بيخلي النظام يوزّع الردود المفردة
+    // بين السوكيتات، فيمكن ياخد ردود مستجيب النظام.
     #[cfg(unix)]
-    socket.set_reuse_port(true)?;
+    if port != MDNS_PORT {
+        socket.set_reuse_port(true)?;
+    }
     socket.bind(&SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), port).into())?;
     let socket: UdpSocket = socket.into();
     socket.set_read_timeout(Some(Duration::from_millis(500)))?;
@@ -615,6 +690,7 @@ fn multicast_send(
 ) -> std::io::Result<usize> {
     let mut sent = 0usize;
     let mut last: Option<std::io::Error> = None;
+    let mut only_loopback = false;
     let mut candidates: Vec<Ipv4Addr> = interfaces
         .iter()
         .filter_map(|iface| match iface.addr {
@@ -623,7 +699,10 @@ fn multicast_send(
         })
         .collect();
     if candidates.is_empty() {
-        // بيئة من غير شبكة حقيقية (حاوية/CI): بنجرّب الـloopback بدل ما نسيبها بلا محاولة
+        // بيئة من غير شبكة حقيقية (حاوية/CI، أو واي فاي مقفول): بنبعت على
+        // الـloopback عشان ما نسيبش محاولة، بس **مش بنعتبرها نجاح**: اللي بيقرا
+        // الخطأ ده بيعرف إن مفيش شبكة، بدل ما يشوف قايمة فاضية من غير سبب.
+        only_loopback = true;
         candidates.extend(interfaces.iter().filter_map(|iface| match iface.addr {
             IpAddr::V4(ip) if ip.is_loopback() => Some(ip),
             _ => None,
@@ -639,8 +718,13 @@ fn multicast_send(
             Err(error) => last = Some(error),
         }
     }
-    if sent > 0 {
+    if sent > 0 && !only_loopback {
         Ok(sent)
+    } else if only_loopback {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::AddrNotAvailable,
+            "no non-loopback IPv4 interface: multicast went out on loopback only",
+        ))
     } else {
         Err(last.unwrap_or_else(|| {
             std::io::Error::new(
@@ -716,7 +800,13 @@ impl Node {
                 self.diag_error(format!("LocalSend UDP bind failed: {error}"));
             }
         }
-        // mDNS socket.
+        // mDNS socket: بيتفتح ويتسمع عليه **دايمًا**.
+        //
+        // وضع التعايش (`mdns_advertise_via_nsd`) بيمنع الردود على الاستعلامات بس،
+        // لأن مستجيب النظام ممكن يكون هو اللي بيرد. لكن السوكيت نفسه لازم يفضل
+        // موجود: `mdns_recv_loop` هو اللي بيقرا إعلانات الأجهزة التانية، وبدونه
+        // لهجة كاملة من الاكتشاف بتختفي — وده اللي كان بيخلي القايمة فاضية على
+        // شبكة المالتيكاست بتاعها مقفول وmDNS شغال عليها.
         match bind_udp_reuse(MDNS_PORT) {
             Ok(socket) => {
                 let bound = socket.local_addr().ok().map(|addr| addr.port());
@@ -724,10 +814,16 @@ impl Node {
                 for error in join_group(&socket, Ipv4Addr::new(224, 0, 0, 251), &interfaces) {
                     self.diag_error(error);
                 }
+                let respond = !self.config.mdns_advertise_via_nsd;
+                if !respond {
+                    self.diag_note(
+                        "mDNS: بنسمع وبنعلن، والردود على الاستعلامات معطّلة (وضع التعايش)",
+                    );
+                }
                 let socket = Arc::new(socket);
                 *self.mdns_socket.lock().unwrap() = Some(socket.clone());
                 let node = self.clone();
-                thread::spawn(move || node.mdns_recv_loop(socket));
+                thread::spawn(move || node.mdns_recv_loop(socket, respond));
             }
             Err(error) => {
                 self.record_bind("mdns", MDNS_PORT, None, Some(error.to_string()));
@@ -735,6 +831,14 @@ impl Node {
                     "mDNS UDP bind failed (another mDNS responder may own 5353): {error}"
                 ));
             }
+        }
+        if !interfaces
+            .iter()
+            .any(|i| matches!(i.addr, IpAddr::V4(ip) if !ip.is_loopback()))
+        {
+            self.diag_error(
+                "no IPv4 network interface: discovery can only see this device until Wi-Fi or a direct link is up".to_string(),
+            );
         }
     }
 
@@ -920,13 +1024,13 @@ impl Node {
         }
     }
 
-    fn mdns_recv_loop(self: Arc<Self>, socket: Arc<UdpSocket>) {
+    fn mdns_recv_loop(self: Arc<Self>, socket: Arc<UdpSocket>, respond: bool) {
         let mut buf = vec![0u8; 65535];
         while !self.shutdown.load(Ordering::SeqCst) {
             match socket.recv_from(&mut buf) {
                 Ok((len, source)) => {
                     let packet = &buf[..len];
-                    if is_mdns_query_for_us(packet) {
+                    if respond && is_mdns_query_for_us(packet) {
                         let response = mdns_response_packet(&self.mdns_advertisement());
                         let _ = socket.send_to(&response, source);
                         let _ = socket.send_to(
@@ -1114,9 +1218,25 @@ impl Node {
     fn tcp_subnet_probe(&self, targets: &[Ipv4Addr]) {
         // قايمة الواجهات مرة واحدة: نداء النظام ده كان بيتكرر لكل هدف (٥١٢+ مرة) في المسح
         let local_addrs: Vec<IpAddr> = list_interfaces().iter().map(|iface| iface.addr).collect();
+        // منفذنا الفعلي جزء من الفحص كمان: لو المنفذ الافتراضي كان مشغول وفتحنا غيره،
+        // فالطرف التاني ممكن يكون في نفس الحالة بالظبط، والفحص لازم يجرّب المنفذين.
+        // قبل كده كان بيجرّب الافتراضي بس، فجهازين الاتنين على منفذ احتياطي كانوا
+        // ما بيتلاقوش أبدًا (tcpResponsesReceived = 0 مع إن الإعلانات واصلة).
+        let mut ports: Vec<u16> = self.config.discovery_tcp_ports.clone();
+        let own_port = self.tcp_port();
+        if !ports.contains(&own_port) {
+            ports.push(own_port);
+        }
+        // منافذ اتعلّمناها من إعلانات الأجهزة: من غيرها جهاز على 53318 بيتشاف
+        // بالإعلان وعمره ما بيتفحص.
+        for learned in self.learned_ports.lock().unwrap().iter() {
+            if !ports.contains(learned) {
+                ports.push(*learned);
+            }
+        }
         let mut endpoints = Vec::new();
         for target in targets {
-            for port in &self.config.discovery_tcp_ports {
+            for port in &ports {
                 let endpoint = SocketAddr::new(IpAddr::V4(*target), *port);
                 if endpoint.port() == self.tcp_port()
                     && (target.is_loopback() || local_addrs.contains(&IpAddr::V4(*target)))
@@ -1131,6 +1251,22 @@ impl Node {
                 if !endpoints.contains(&endpoint) {
                     endpoints.push(endpoint);
                 }
+            }
+        }
+        // الأجهزة اللي شفناها إعلان ومش مربوطة بعد: عنوانها في الإعلان هو
+        // المنفذ اللي فتحته فعلًا (`tcp_port()` = المنفذ اللي اتربط، مش المطلوب).
+        // قبل كده كنا بنفحص المنفذ اللي احنا تخيّلناه بس، فجهاز فتح 53318 بسبب
+        // إن منفذه كان مشغول ما كانش بيتلاقى أبدًا — وده بالظبط اللي حصل.
+        let observed: Vec<SocketAddr> = self
+            .observations
+            .lock()
+            .unwrap()
+            .values()
+            .map(|o| o.endpoint)
+            .collect();
+        for endpoint in observed {
+            if !endpoints.contains(&endpoint) {
+                endpoints.push(endpoint);
             }
         }
         self.diagnostics.lock().unwrap().tcp_probes_sent += endpoints.len();
@@ -1321,6 +1457,16 @@ impl Node {
             *diag = DiscoveryDiagnostics::new();
             diag.interface_changes = interface_changes;
             diag.interfaces = list_interfaces().iter().map(|i| i.label()).collect();
+        }
+        if !list_interfaces()
+            .iter()
+            .any(|i| matches!(i.addr, IpAddr::V4(ip) if !ip.is_loopback()))
+        {
+            // مفيش واجهة IPv4 حقيقية: المالتيكاست والفحص على الـ/24 هيرجعوا على
+            // الـloopback وخلاص. من غير السطر ده المستخدم بيشوف قايمة فاضية وساكتة.
+            self.diag_error(
+                "no IPv4 network interface: discovery can only see this device until Wi-Fi or a direct link is up".to_string(),
+            );
         }
         self.announce_all()?;
         if let Some(socket) = self.mdns_socket.lock().unwrap().clone() {
@@ -1573,6 +1719,7 @@ impl Node {
         device: DeviceInfo,
     ) -> Result<(crate::tls::AcceptedTls, KnownDevice)> {
         let Some(known) = self.store.known(&device.device_id) else {
+            self.note_inbound(format!("رفض: {} مش مربوط بالجهاز ده", device.alias));
             write_control(
                 &mut accepted.stream,
                 &ControlMessage::Error {
@@ -1958,12 +2105,17 @@ impl Node {
         })
     }
 
-    fn resolve_peer(&self, peer: &str) -> Result<(KnownDevice, SocketAddr)> {
+    /// كل عناوين الطرف ده المعروفة، الأحدث الأول.
+    ///
+    /// العنوان الواحد ما بيكفيش: الجهاز بيتنقّل بين راوتر وهوت سبوت وواي فاي
+    /// مباشر، وعنوانه القديم بيفضل مخزّن. اللي بيرجع هنا قايمة، والاتصال بيجرّبها
+    /// واحدة واحدة ([`Node::connect_peer`]) بدل ما يفشل على أول عنوان بايت.
+    fn resolve_peer(&self, peer: &str) -> Result<(KnownDevice, Vec<SocketAddr>)> {
         let known_devices = self.store.known_devices();
         if let Ok(endpoint) = peer.parse::<SocketAddr>() {
             for known in known_devices {
                 if known.endpoints.contains(&endpoint) {
-                    return Ok((known, endpoint));
+                    return Ok((known, vec![endpoint]));
                 }
             }
             return Err(
@@ -1986,12 +2138,97 @@ impl Node {
             .into());
         }
         let known = matches.into_iter().next().unwrap();
-        let endpoint = known
-            .endpoints
-            .first()
-            .copied()
-            .ok_or("paired device has no known endpoint; refresh discovery first")?;
-        Ok((known, endpoint))
+        if known.endpoints.is_empty() {
+            return Err("paired device has no known endpoint; refresh discovery first".into());
+        }
+        let mut endpoints = known.endpoints.clone();
+        // ملاحظة حيّة أحدث من المخزّن: بنحطها الأول.
+        if let Some(observed) = self
+            .observations
+            .lock()
+            .unwrap()
+            .get(&known.info.device_id)
+            .cloned()
+        {
+            endpoints.retain(|e| *e != observed.endpoint);
+            endpoints.insert(0, observed.endpoint);
+        }
+        Ok((known, endpoints))
+    }
+
+    /// قراءة رسالة تحكّم من الطرف التاني بمهلة قصيرة ومعلومة.
+    ///
+    /// مهل السوكيت ١٢٠ ثانية (مناسبة لنقل بايتات بطيء)، لكن الانتظار على **رد
+    /// تحكّم** مش نقل: لو الطرف التاني ما ردّش في ٢٠ ثانية، ده مش بطء — ده جهاز
+    /// قافل أو واقف. الرسالة بتقول كده بالنص بدل ما تفضل الشاشة ساكتة دقيقتين.
+    fn read_control_within(
+        stream: &mut crate::tls::ClientTls,
+        wait: Duration,
+    ) -> Result<ControlMessage> {
+        stream
+            .stream
+            .sock
+            .set_read_timeout(Some(wait))
+            .map_err(|e| -> crate::util::BoxError { format!("socket timeout setup failed: {e}").into() })?;
+        let message = read_control(&mut stream.stream).map_err(|e| -> crate::util::BoxError {
+            format!("peer did not answer within {}s: {e}", wait.as_secs()).into()
+        })?;
+        let _ = stream
+            .stream
+            .sock
+            .set_read_timeout(Some(Duration::from_secs(120)));
+        Ok(message)
+    }
+
+    /// اتصال TLS بأول عنوان بيرد، مع التحقق من بصمة الجهاز المربوط.
+    fn try_connect(
+        &self,
+        known: &KnownDevice,
+        endpoints: &[SocketAddr],
+    ) -> Result<(SocketAddr, crate::tls::ClientTls)> {
+        let mut last: Option<crate::util::BoxError> = None;
+        for endpoint in endpoints {
+            match connect_tls(
+                &self.identity,
+                *endpoint,
+                &[OUR_ALPN],
+                Duration::from_secs(10),
+            ) {
+                Ok(tls) => {
+                    if let Some(fp) = &tls.server_fingerprint {
+                        if !fp.eq_ignore_ascii_case(&known.info.tls_fingerprint) {
+                            last = Some("peer TLS fingerprint differs from paired record".into());
+                            continue;
+                        }
+                    }
+                    return Ok((*endpoint, tls));
+                }
+                Err(error) => last = Some(error),
+            }
+        }
+        Err(last.unwrap_or_else(|| "no endpoint to try".into()))
+    }
+
+    /// الاتصال بالطرف: كل العناوين المخزّنة، وبعدها تحديث اكتشاف واحد وإعادة
+    /// محاولة — لأن العنوان بيتغيّر لوحده والاقتران مش محتاج يتكرّر عشان كده.
+    fn connect_peer(&self, peer: &str) -> Result<(KnownDevice, SocketAddr, crate::tls::ClientTls)> {
+        let (known, endpoints) = self.resolve_peer(peer)?;
+        let first_error = match self.try_connect(&known, &endpoints) {
+            Ok((used, tls)) => return Ok((known, used, tls)),
+            Err(error) => error,
+        };
+        self.diag_note(format!(
+            "connect to {} failed on {} known address(es) ({}); refreshing discovery once",
+            known.info.alias,
+            endpoints.len(),
+            first_error
+        ));
+        let _ = self.refresh(Duration::from_millis(1200));
+        let (known, endpoints) = self.resolve_peer(peer)?;
+        match self.try_connect(&known, &endpoints) {
+            Ok((used, tls)) => Ok((known, used, tls)),
+            Err(_) => Err(first_error),
+        }
     }
 
     pub fn send_prepared(
@@ -2012,26 +2249,15 @@ impl Node {
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<TransferReceipt> {
         let started = Instant::now();
-        let (known, endpoint) = self.resolve_peer(peer)?;
+        let (_known, endpoint, mut tls) = self.connect_peer(peer)?;
         let transfer_id = prepared.transfer_id(self.identity.device_id());
-        let mut tls = connect_tls(
-            &self.identity,
-            endpoint,
-            &[OUR_ALPN],
-            Duration::from_secs(10),
-        )?;
-        if let Some(fp) = &tls.server_fingerprint {
-            if !fp.eq_ignore_ascii_case(&known.info.tls_fingerprint) {
-                return Err("peer TLS fingerprint differs from paired record".into());
-            }
-        }
         write_control(
             &mut tls.stream,
             &ControlMessage::AuthHello {
                 device: self.info(),
             },
         )?;
-        let challenge = read_control(&mut tls.stream)?;
+        let challenge = Self::read_control_within(&mut tls, Duration::from_secs(20))?;
         let ControlMessage::AuthChallenge { server_nonce } = challenge else {
             return Err(format!("authentication refused: {challenge:?}").into());
         };
@@ -2056,7 +2282,7 @@ impl Node {
                 chunk_hashes: prepared.chunk_hashes.clone(),
             },
         )?;
-        let status = read_control(&mut tls.stream)?;
+        let status = Self::read_control_within(&mut tls, Duration::from_secs(20))?;
         let ControlMessage::TransferStatus {
             have_chunks,
             complete,
@@ -2552,6 +2778,11 @@ impl Node {
         }
         let endpoint = SocketAddr::new(peer_addr.ip(), prepare.info.port.unwrap_or(LOCALSEND_PORT));
         self.observe_localsend(prepare.info.clone(), endpoint, "localsend-prepare-upload");
+        self.note_inbound(format!(
+            "طلب LocalSend من {} ({} ملف)",
+            prepare.info.alias,
+            prepare.files.len()
+        ));
         // Text-message-only form: preview carries the message.
         let preview_only = prepare
             .files

@@ -49,6 +49,8 @@ object TransferLog {
         val sent: Boolean,
         val ok: Boolean,
         val at: Long,
+        /** سبب الفشل بالعربي زي ما اتقال على الشاشة. فاضي = مفيش فشل. */
+        val why: String = "",
     )
 
     /** الحالة اللي الواجهة بتقراها — بتتحدّث فورًا مع أي إضافة أو مسح. */
@@ -63,7 +65,14 @@ object TransferLog {
     }
 
     /** إضافة صف (بترجع بعد تحديث الحالة والحفظ). */
-    fun add(ctx: Context, name: String, size: Long, sent: Boolean, ok: Boolean) {
+    fun add(
+        ctx: Context,
+        name: String,
+        size: Long,
+        sent: Boolean,
+        ok: Boolean,
+        why: String = "",
+    ) {
         val entry = Entry(
             id = System.currentTimeMillis() * 1000 + (entries.size % 1000),
             name = prettyName(name),
@@ -71,6 +80,7 @@ object TransferLog {
             sent = sent,
             ok = ok,
             at = System.currentTimeMillis(),
+            why = if (ok) "" else why,
         )
         entries = (listOf(entry) + entries).take(MAX)
         save(ctx)
@@ -107,6 +117,7 @@ object TransferLog {
                     sent = false,
                     ok = true,
                     at = it.lastModified(),
+                    why = "",
                 )
             }
         if (added.isEmpty()) return
@@ -129,6 +140,7 @@ object TransferLog {
                     .put("sent", e.sent)
                     .put("ok", e.ok)
                     .put("at", e.at)
+                    .put("why", e.why)
             )
         }
         prefs(ctx).edit().putString(KEY, arr.toString()).apply()
@@ -147,6 +159,7 @@ object TransferLog {
                     sent = o.optBoolean("sent"),
                     ok = o.optBoolean("ok", true),
                     at = o.optLong("at"),
+                    why = o.optString("why", ""),
                 )
             }
         }.getOrDefault(emptyList())
@@ -197,6 +210,16 @@ fun TransferLogRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            // السبب: مفيش «فشل» من غير تفسير. السطر ده كان ناقص تمامًا.
+            if (!e.ok && e.why.isNotBlank()) {
+                Text(
+                    e.why,
+                    color = g.rose.copy(alpha = 0.85f),
+                    fontSize = 11.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Box(
             Modifier.size(34.dp).clip(CircleShape).clickable { onDelete() },

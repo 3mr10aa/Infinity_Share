@@ -164,24 +164,66 @@ impl Drop for WebDropServer {
     }
 }
 
+/// نسخة صفحة البوابة — بتتغيّر مع أي تعديل في الشكل.
+const PORTAL_VERSION: &str = "0.5.1";
+
+/// عنوان بيوصل من جهاز تاني على نفس الوصلة؟
+///
+/// لوباك مش عنوان مشاركة، ولينك-لوكال (169.254) مش بيوصل، و100.64/10 هي
+/// شبكة النفق (CGNAT: Tailscale وأمثالها) — عنوان زي 100.76.60.13 بيتطبع
+/// كأنه رابط شير وما بيتفتحش من أي جهاز تاني. والإنترفيسات المسماة نفق
+/// (tun/tap/wg/ppp/utun) بتتشال بالاسم كمان.
+fn is_shareable(name: &str, ip: Ipv4Addr) -> bool {
+    if ip.is_loopback() || ip.is_link_local() || ip.is_unspecified() {
+        return false;
+    }
+    let o = ip.octets();
+    if o[0] == 100 && (64..=127).contains(&o[1]) {
+        return false;
+    }
+    let n = name.to_ascii_lowercase();
+    !["tun", "tap", "wg", "ppp", "utun", "tailscale", "ipsec", "rmnet"]
+        .iter()
+        .any(|t| n.starts_with(t) || n.contains(t))
+}
+
+/// ترتيب الأولوية: الشبكة اللي فتحناها إحنا الأول، وبعدها الواي فاي، وبعدها
+/// أي شبكة محلية تانية.
+fn portal_priority(name: &str) -> u8 {
+    let n = name.to_ascii_lowercase();
+    if n.starts_with("ap") || n.starts_with("softap") || n.starts_with("swlan") {
+        0
+    } else if n.starts_with("wlan") || n.starts_with("wifi") {
+        1
+    } else if n.starts_with("eth") || n.starts_with("rndis") || n.starts_with("usb") {
+        2
+    } else {
+        3
+    }
+}
+
 fn portal_urls(bind: IpAddr, port: u16, token: &str) -> Vec<String> {
-    let mut ips: Vec<IpAddr> = Vec::new();
+    let mut ips: Vec<(u8, IpAddr)> = Vec::new();
     if bind.is_unspecified() {
         for iface in list_interfaces() {
             if let IpAddr::V4(ip) = iface.addr {
-                if !ip.is_loopback() {
-                    ips.push(IpAddr::V4(ip));
+                if is_shareable(&iface.name, ip) {
+                    ips.push((portal_priority(&iface.name), IpAddr::V4(ip)));
                 }
             }
         }
-        if ips.is_empty() {
-            ips.push(IpAddr::V4(Ipv4Addr::LOCALHOST));
-        }
+        ips.sort_by_key(|(rank, _)| *rank);
+        // مفيش عنوان محلي = مفيش رابط للمشاركة. `127.0.0.1` مش عنوان بيوصل
+        // من جهاز تاني، وطبعه كأنه رابط شير بيبعت المستخدم لمكان مسدود.
+        // القايمة الفاضية بتخلّي التطبيق يقول الحقيقة بدل ما يعرض عنوان كاذب.
+
     } else {
-        ips.push(bind);
+        ips.push((0, bind));
     }
     ips.iter()
-        .map(|ip| format!("http://{ip}:{port}/?token={token}"))
+        // `v=` بيخلّي كل نسخة من التطبيق رابط مختلف: لو أي متصفح حافظ الصفحة
+        // القديمة بأي شكل، الرابط الجديد بيفوّته.
+        .map(|(_, ip)| format!("http://{ip}:{port}/?token={token}&v={PORTAL_VERSION}"))
         .collect()
 }
 
@@ -629,6 +671,115 @@ document.getElementById("sendText").onclick=async()=>{
   status.textContent=r.ok?"تم إرسال النص ✓":"فشل إرسال النص";
 };
 loadFiles();
+</script>
+<style>
+:root{--ease:cubic-bezier(.22,.8,.2,1)}
+@keyframes rise{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:none}}
+/* glow اتشال: ظل متحرك = إعادة رسم كل فريم. */
+.card{animation:rise .52s var(--ease) both}
+.slot{animation:rise .52s var(--ease) both}
+.slot:nth-of-type(1){animation-delay:.06s}
+.slot:nth-of-type(2){animation-delay:.12s}
+.slot:nth-of-type(3){animation-delay:.18s}
+button,.pick{transition:transform .16s var(--ease),box-shadow .22s var(--ease),
+background .22s var(--ease),border-color .22s var(--ease)}
+@media (hover:hover){
+button:hover,.pick:hover{transform:translateY(-1px);box-shadow:0 10px 26px rgba(0,0,0,.28);
+background:rgba(13,148,178,.34);border-color:rgba(165,243,252,.5)}}
+button:active,.pick:active{transform:scale(.985)}
+.slot.dragging{border-color:rgba(45,212,191,.75);
+background:linear-gradient(150deg,rgba(45,212,191,.22),rgba(255,255,255,.05))}
+.file{transition:background .2s var(--ease)}
+@media (hover:hover){.file:hover{background:rgba(255,255,255,.06)}}
+#bar{transition:opacity .25s var(--ease)}
+/* مادة الزجاج: لمعة ماء بتتحرك مع المؤشر، وموجة ضوء بتمشي على السطح
+   ببطء. مش عناصر جديدة ولا خطوات زيادة — نفس البطاقة، مادة أغنى. */
+.card{position:relative;overflow:hidden}
+.card::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+background:radial-gradient(420px 300px at var(--mx,50%) var(--my,-10%),rgba(255,255,255,.13),transparent 62%);
+opacity:0;transition:opacity .35s var(--ease)}
+.card:hover::after{opacity:1}
+/* مفيش طبقة وهج متحركة تانية: الحركة الوحيدة هي .aura. */
+/* مادة الزجاج — نسخة خفيفة عن قصد.
+   اللي اتشال: blur متحرك، لمعة بـbackground-position، وهج بيتنفّس، فلتر على
+   عنصر بيتحرك، وظل متحرك. كل دول بيكلفوا إعادة رسم أو طبقة تركيب كل فريم.
+   اللي فضل: زجاج ثابت (تدرّج + حافة داخلية فاتحة)، وحركة واحدة بطيئة على
+   عنصر واحد بـtransform/opacity بس، وبتقف لما التاب يختفي. */
+.card{
+  border-radius:34px;position:relative;overflow:hidden;
+  background:linear-gradient(152deg,rgba(255,255,255,.20),rgba(255,255,255,.06) 36%,
+    rgba(255,255,255,.025) 62%,rgba(255,255,255,.12));
+  border:1px solid rgba(255,255,255,.26);
+  box-shadow:0 30px 80px rgba(0,0,0,.44),
+    inset 0 1px 0 rgba(255,255,255,.40),
+    inset 0 -22px 44px rgba(4,20,28,.30);
+  backdrop-filter:blur(18px) saturate(150%);
+  -webkit-backdrop-filter:blur(18px) saturate(150%);
+}
+/* من غير دعم blur: الخلفية بتفضل زجاج بلون ثابت — الصفحة بتفضل مقروءة. */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .card{background:linear-gradient(152deg,rgba(16,34,44,.92),rgba(9,20,28,.94))}
+}
+.aura{
+  position:absolute;inset:-30%;pointer-events:none;will-change:transform,opacity;
+  background:radial-gradient(340px 260px at 30% 25%,rgba(56,189,248,.20),transparent 62%),
+    radial-gradient(320px 260px at 72% 76%,rgba(45,212,191,.18),transparent 64%);
+  animation:aura 22s ease-in-out infinite;
+}
+@keyframes aura{0%,100%{transform:translate3d(0,0,0) scale(1);opacity:.75}
+50%{transform:translate3d(0,-2.5%,0) scale(1.05);opacity:.95}}
+body.paused .aura{animation-play-state:paused}
+.slot{
+  border-radius:24px;
+  background:linear-gradient(150deg,rgba(255,255,255,.13),rgba(255,255,255,.04));
+  border:1px solid rgba(255,255,255,.17);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.20);
+}
+button,.pick{
+  border-radius:999px;
+  background:linear-gradient(160deg,rgba(56,189,248,.30),rgba(13,148,178,.26));
+  border:1px solid rgba(190,242,255,.42);
+  box-shadow:0 10px 26px rgba(6,60,80,.30),inset 0 1px 0 rgba(255,255,255,.36);
+  transition:transform .15s var(--ease),opacity .15s var(--ease);
+}
+@media (prefers-reduced-motion:reduce){.aura{animation:none}}
+</style>
+<script>
+/* إفلات ملف على البطاقة: نفس مسار الإرسال الموجود بالظبط — الملفات بتتحط في
+   عنصر الاختيار وبنضغط «إرسال»، فمفيش مسار تاني يتفرّع ومفيش حالة بتتكرر.
+   كله محلي: مفيش مكتبة ولا طلب خارجي. */
+(function(){
+  const slots=document.querySelectorAll(".slot");
+  const target=slots[0]||document.body;
+  const input=document.getElementById("files");
+  const send=document.getElementById("send");
+  ["dragenter","dragover"].forEach(t=>target.addEventListener(t,e=>{
+    e.preventDefault();target.classList.add("dragging");
+  }));
+  ["dragleave","dragend"].forEach(t=>target.addEventListener(t,e=>{
+    e.preventDefault();target.classList.remove("dragging");
+  }));
+  target.addEventListener("drop",e=>{
+    e.preventDefault();target.classList.remove("dragging");
+    const files=e.dataTransfer&&e.dataTransfer.files;
+    if(!files||!files.length||!input)return;
+    try{input.files=files;}catch(err){return;}
+    input.dispatchEvent(new Event("change"));
+    if(send)send.click();
+  });
+})();
+/* عنصر الهالة جوّه البطاقة، والحركة بتقف لما التاب يختفي — مفيش شغل مخفي. */
+(function(){
+  const card=document.querySelector(".card");
+  if(card&&!card.querySelector(".aura")){
+    const a=document.createElement("div");
+    a.className="aura";a.setAttribute("aria-hidden","true");
+    card.insertBefore(a,card.firstChild);
+  }
+  document.addEventListener("visibilitychange",()=>{
+    document.body.classList.toggle("paused",document.hidden);
+  });
+})();
 </script></body></html>"##;
 
 #[cfg(test)]

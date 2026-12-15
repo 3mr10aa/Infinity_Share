@@ -40,6 +40,10 @@ public class QuickShareBleAdvertiser(context: Context) {
      * بيتكرر، والاستقبال على الواي فاي بيفضل شغال زي ما هو.
      */
     public fun start(foreground: Boolean): Boolean {
+        // ملاحظة مقصودة: مفيش حاجز «فيه شبكة محلية» هنا. الإعلان على 0xFEF3
+        // لازم يشتغل حتى والواي فاي متصل، لأن شيت Quick Share الرسمي بيطابق
+        // جهاز الواي فاي مع النبضة اللي سمعها على البلوتوث، ويرمي أي جهاز
+        // شافه على mDNS لوحده. الحاجز ده كان بيخلّي الجهاز مختفي عن الشيت.
         val info = QuickShareIdentity.endpointInfo(appContext)
         if (advertising) {
             if (advertisedName == info.deviceName) {

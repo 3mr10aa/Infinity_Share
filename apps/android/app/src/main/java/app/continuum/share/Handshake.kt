@@ -111,18 +111,97 @@ object Handshake {
 
     const val SCHEME = "infinity://r/1"
 
+    /**
+     * حمولة انضمام واي فاي قياسية — دي اللي كاميرا الآيفون والماك وأندرويد
+     * بتفهمها وتقترح الانضمام للشبكة على طول، من غير أي تطبيق عندنا.
+     */
+    fun wifiJoinPayload(ssid: String, passphrase: String?): String {
+        val s = ssid.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace(":", "\\:")
+        val p = (passphrase ?: "").replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace(":", "\\:")
+        return if (p.isBlank()) "WIFI:T:nopass;S:$s;;" else "WIFI:T:WPA;S:$s;P:$p;;"
+    }
+
     fun payload(
         code: String?,
         lan: List<String>,
         selfAddress: String?,
         instance: String,
+        hotspotSsid: String? = null,
+        hotspotPass: String? = null,
     ): String {
         val parts = mutableListOf<String>()
         code?.trim()?.takeIf { it.isNotEmpty() }?.let { parts += "c=$it" }
         if (lan.isNotEmpty()) parts += "l=" + lan.joinToString(",")
-        selfAddress?.trim()?.takeIf { it.isNotEmpty() }?.let { parts += "p=$it" }
+        // `p` بيتكتب بس لو كان عنوان IP فعلاً. اللي بيوصله من الواي فاي مباشر هو
+        // عنوان MAC للجهاز، والقارئ بيدوّر على IPv4 فكان بيرمي الحقل في كل مرة —
+        // يعني كان بيتكتب في الباركود وميت من الأول. الاسم (`s`) هو اللي بيتعوّل
+        // عليه في الحالة دي، وده اللي بيتقرا فعلًا.
+        val p2p = selfAddress?.trim().orEmpty()
+        // عنوان واي فاي مباشر (MAC) بيتكتب في `d`: ده اللي بيدّي الماسح جهازًا
+        // يعمل معاه مجموعة P2P من غير أي شبكة. `p` فضل لعنوان IP زي ما كان.
+        if (isMac(p2p)) parts += "d=$p2p" else if (isIpv4(p2p)) parts += "p=$p2p"
         instance.trim().takeIf { it.isNotEmpty() }?.let { parts += "s=$it" }
+        // شبكة التطبيق: اسم ورقم، عشان تطبيقنا ينضم لوحده. الكاميرا العادية
+        // بتقرا الحمولة القياسية ([wifiJoinPayload]) اللي بتتعرض في QR تاني.
+        hotspotSsid?.trim()?.takeIf { it.isNotEmpty() }?.let { parts += "n=" + urlEncode(it) }
+        hotspotPass?.trim()?.takeIf { it.isNotEmpty() }?.let { parts += "w=" + urlEncode(it) }
         return if (parts.isEmpty()) "" else "$SCHEME?" + parts.joinToString("&")
+    }
+
+    /** ترميز الحقول اللي ممكن تحتوي على رموز تفصل بين الحقول في الـQR. */
+    private fun urlEncode(v: String): String =
+        java.net.URLEncoder.encode(v, "UTF-8")
+
+    private fun urlDecode(v: String): String =
+        runCatching { java.net.URLDecoder.decode(v, "UTF-8") }.getOrDefault(v)
+
+    private fun isIpv4(host: String): Boolean =
+        host.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))
+
+    private fun isMac(host: String): Boolean =
+        host.matches(Regex("""[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}"""))
+
+    /** حمولة مقروءة من QR: نفس اللي [payload] بيكتبه، بس بالعكس. */
+    data class Link(
+        val code: String?,
+        val lan: List<String>,
+        val p2p: String?,
+        val instance: String?,
+        /** عنوان جهاز الواي فاي مباشر (MAC) اللي بنعمل بيه مجموعة من غير شبكة. */
+        val device: String? = null,
+        /** شبكة نقطة الاتصال اللي الباعث فتحها: الاسم والرقم. */
+        val hotspotSsid: String? = null,
+        val hotspotPass: String? = null,
+    )
+
+    /**
+     * بيفكّ `infinity://r/1?c=..&l=..&p=..&s=..`. أي نص تاني بيرجع `null` —
+     * والرجوع للمسارات القديمة (٦ أرقام لوحدها، أو ip:port) مسؤولية [QrScan].
+     */
+    fun parse(raw: String): Link? {
+        val s = raw.trim()
+        if (!s.startsWith(SCHEME)) return null
+        val query = s.substringAfter('?', "")
+        if (query.isEmpty()) return null
+        val fields = mutableMapOf<String, String>()
+        for (pair in query.split('&')) {
+            val key = pair.substringBefore('=', "")
+            val value = pair.substringAfter('=', "")
+            if (key.isNotEmpty() && value.isNotEmpty()) fields[key] = value
+        }
+        val code = fields["c"]?.filter { it.isDigit() }?.takeIf { it.length == 6 }
+        val lan = fields["l"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+        val p2p = fields["p"]?.trim()?.takeIf { it.isNotEmpty() }
+        val device = fields["d"]?.trim()?.takeIf { it.isNotEmpty() }
+        val hotspotSsid = fields["n"]?.let { urlDecode(it) }?.trim()?.takeIf { it.isNotEmpty() }
+        val hotspotPass = fields["w"]?.let { urlDecode(it) }?.trim()?.takeIf { it.isNotEmpty() }
+        val instance = fields["s"]?.trim()?.takeIf { it.isNotEmpty() }
+        // اسم الخدمة لوحده حمولة صحيحة: ده بالظبط كود الواي فاي مباشر — مفيش عنوان
+        // محلي يتكتب (l فاضي) ومفيش IP للطرف التاني (p عنوان MAC)، فالربط بيحصل
+        // بالاسم. قبل كده السطر ده كان بيرمي الحمولة دي ويرجّع null، فالكود اللي
+        // إحنا بنكتبه بنفسنا كان بيتقفل في الحالة اللي الحقل ده اتعمل عشانها.
+        if (code == null && lan.isEmpty() && p2p == null && device == null && instance == null) return null
+        return Link(code, lan, p2p, instance, device, hotspotSsid, hotspotPass)
     }
 }
 
@@ -151,6 +230,36 @@ object LanEndpoints {
         null
     }
 
+    /**
+     * ملاحظة المنفذ: النواة فتحت غير اللي طلبناه؟ بترجع `53317 → 53318` أو null.
+     *
+     * الملاحظة دي كانت في التشخيص بس (notes) ومحدش بيقراها، فالجهاز بيبقى
+     * شغال على منفذ تاني من غير ما حد يعرف — والفحص بيضرب المنفذ الافتراضي.
+     */
+    fun portNote(node: NodeHandle): String? = try {
+        val arr = JSONObject(node.diagnosticsJson()).optJSONArray("listening")
+        var requested = 0
+        var bound = 0
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val e = arr.getJSONObject(i)
+                if (e.optString("name") == "tcp") {
+                    requested = e.optInt("port", 0)
+                    bound = e.optInt("boundPort", 0)
+                }
+            }
+        }
+        if (requested > 0 && bound > 0 && bound != requested) "$requested → $bound" else null
+    } catch (t: Throwable) {
+        null
+    }
+
+    private fun isCarrierInterface(name: String): Boolean {
+        val n = name.lowercase()
+        return n.startsWith("rmnet") || n.startsWith("ccmni") || n.startsWith("pdp") ||
+            n.startsWith("clat") || n.startsWith("seth")
+    }
+
     /** `ip:port` لكل واجهة شغالة — الأكثر أولوية الأول، من غير تكرار. */
     fun list(node: NodeHandle): List<String> {
         val port = tlsPort(node) ?: return emptyList()
@@ -162,6 +271,9 @@ object LanEndpoints {
                 for (addr in Collections.list(nif.inetAddresses)) {
                     if (addr is Inet4Address && !addr.isLoopbackAddress) {
                         val ip = addr.hostAddress ?: continue
+                        // عنوان شبكة الموبايل مش شبكة محلية: اللي بياخده من الباركود
+                        // بيجرّب عنوان مستحيل الوصول له.
+                        if (isCarrierInterface(nif.name) || ip.startsWith("169.254.")) continue
                         out += "$ip:$port"
                     }
                 }
@@ -233,15 +345,28 @@ fun HandshakeTile(
 ) {
     fun t(k: String) = Strings.t(lang, k)
     GlassCard(g, Modifier.fillMaxWidth(), strong = true) {
-        // مش جاهزة: مفيش عنوان «كود اقتران» أصلًا، لأن مفيش كود — السبب والإجراء بس
-        if (!gate.ready) {
+        // البوابة مش جاهزة ومفيش QR: السبب والإجراء بس.
+        // لكن لو الحمولة فيها عنوان محلي (l=) أو كود، الـQR بيتعرض — الوصول
+        // المباشر على نفس الشبكة مش محتاج واي فاي مباشر أصلًا.
+        if (!gate.ready && qr == null) {
             Text(
                 t(gate.noteKey.ifBlank { "off" }), color = g.ink, fontSize = 15.sp,
                 modifier = Modifier.fillMaxWidth()
             )
+            if (gate.noteKey == "wdWifiOff") {
+                Spacer(Modifier.height(6.dp))
+                Text(t("noWifiNoPath"), color = g.mute, fontSize = 12.sp)
+            }
+            if (gate.noteKey.startsWith("wdPermission")) {
+                Spacer(Modifier.height(6.dp))
+                Text(t("wdPermWhy"), color = g.mute, fontSize = 12.sp)
+            }
             Spacer(Modifier.height(12.dp))
+            // الزرار بيعمل اللي مكتوب عليه: صلاحية ناقصة = طلب الصلاحية نفسها،
+            // مش تحويل لإعدادات النظام. «افتح الإعدادات» فضل للحالات اللي فعلاً
+            // محتاجة إعدادات (الواي فاي مقفول، خدمات الموقع).
             Button(onClick = { onFix(gate.noteKey) }, Modifier.fillMaxWidth()) {
-                Text(t("openSettings"))
+                Text(if (gate.noteKey.startsWith("wdPermission")) t("wdAllow") else t("openSettings"))
             }
             return@GlassCard
         }
@@ -270,6 +395,23 @@ fun HandshakeTile(
                 letterSpacing = 8.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+        if (!gate.ready) {
+            // الـQR شغال، لكن مسار الواي فاي مباشر لسه مقفول: بنقول السبب
+            // وبنسيسيب الإجراء، من غير ما نخفي اللي شغال.
+            Spacer(Modifier.height(10.dp))
+            Text(
+                t(gate.noteKey.ifBlank { "off" }), color = g.mute, fontSize = 12.sp,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (gate.noteKey.startsWith("wdPermission")) {
+                Spacer(Modifier.height(6.dp))
+                Text(t("wdPermWhy"), color = g.mute, fontSize = 12.sp)
+            }
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = { onFix(gate.noteKey) }, Modifier.fillMaxWidth()) {
+                Text(if (gate.noteKey.startsWith("wdPermission")) t("wdAllow") else t("openSettings"))
+            }
         }
     }
 }

@@ -184,10 +184,20 @@ object QuickShareBle {
             note = "bleNoPerm"
             return
         }
+        // كان هنا حاجز «فيه شبكة محلية = mDNS بيكفي» بيقفل الإعلان والمسح على
+        // الواي فاي. ده كان غلط: شيت Quick Share الرسمي على سامسونج بيربط جهاز
+        // الواي فاي بالإعلان اللي سمعه على البلوتوث، وبيرمي أي جهاز اتشاف على
+        // mDNS لوحده من القايمة — فجهازنا ما كانش بيبان في الشيت الرسمي أصلًا.
+        // المكتبة نفسها بتوصف الأعراض دي بالحرف في `BleQuickShareAdvertiser`.
         if (scanCallback == null) startScanning()
         // مفيش إعلان قبل ما يكون فيه مستقبل سامع **ومضيف GATT شغال**: الإعلان
         // لوحده بيخلّي الطرف التاني يشوفنا، يدوس، وما يلاقيش حد.
-        if (receiverReady && bleHostReady) startAdvertising() else stopAdvertising()
+        if (receiverReady && bleHostReady) {
+            startAdvertising()
+        } else {
+            stopAdvertising()
+            note = "bleWaiting"
+        }
     }
 
     /** الصلاحيات المطلوبة حسب إصدار أندرويد — الواجهة بتطلبها لما الـtoggle يتفتح. */

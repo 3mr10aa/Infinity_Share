@@ -349,9 +349,18 @@ object QuickShareMdns {
     }
 
     /** EndpointInfo ظاهر: هيدر + ١٦ بايت metadata + طول الاسم + الاسم UTF-8. */
+    /** نفس البايتات اللي بنعلنها — الإرسال بياخدها عشان الطرف التاني يشوف اسمنا. */
+    internal fun endpointInfoBytes(c: Context): ByteArray = endpointInfo(c)
+
+    /** الاسم الظاهر: مميز عن الرسمي، عشان يبانوا صفين مختلفين من نفس الموبايل. */
+    private fun displayName(c: Context): String {
+        val base = Prefs.alias(c)?.takeIf { it.isNotBlank() } ?: "Infinity"
+        val suffix = Strings.t(Prefs.lang(c), "qsNameSuffix")
+        return "$base $suffix".take(40)
+    }
+
     private fun endpointInfo(c: Context): ByteArray {
-        val alias = Prefs.alias(c)?.takeIf { it.isNotBlank() } ?: "Infinity"
-        val name = nameBytes(alias)
+        val name = nameBytes(displayName(c))
         val out = ByteArray(1 + METADATA_LEN + 1 + name.size)
         out[0] = HEADER_VISIBLE_PHONE.toByte()
         QuickShareBle.metadata(c).copyInto(out, destinationOffset = 1, startIndex = 0, endIndex = METADATA_LEN)

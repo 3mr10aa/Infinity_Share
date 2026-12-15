@@ -6,7 +6,10 @@ import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.infinity.quickshare.p0.QuickShareForeground
+import app.infinity.quickshare.p0.QuickShareConsentUi
 import app.infinity.quickshare.p0.QuickShareInboxService
+import app.infinity.quickshare.p0.QuickShareLinkGate
 import app.infinity.quickshare.p0.QuickSharePrefs
 
 /**
@@ -53,7 +56,7 @@ object ShareEngine {
     private val main = Handler(Looper.getMainLooper())
 
     /** كل قد إيه بنعيد الفحص. صغير عن قصد: المنفذ بيظهر بعد فتح السوكيت مش فورًا. */
-    private const val TICK_MS = 1_500L
+    private const val TICK_MS = 15_000L
 
     /** المفتاح لوحده. مفيش نافذة زمنية هنا: المفتاح مفتوح = إحنا ظاهرين. */
     fun enabled(context: Context) = QuickSharePrefs.keyOn(context)
@@ -86,10 +89,47 @@ object ShareEngine {
         // استقبال Quick Share اللي بيفشل بعد الموافقة لازم يسيب أثر: صف فاشل في
         // سجل التحويلات. الموديول مش شايف :app، فالجسر دالة بيحطها التطبيق هنا.
         runCatching {
-            QuickShareInboxService.onReceiveFailed = { name, size ->
-                TransferLog.add(c, name, size, sent = false, ok = false)
+            QuickShareInboxService.onReceiveFailed = { name, size, reason ->
+                TransferLog.add(c, name, size, sent = false, ok = false, why = reason)
             }
         }
+        // محاولة استقبال والتطبيق مقفول والإشعارات مقفولة: رفض + صف في السجل
+        // بدل تعليق صامت.
+        QuickShareInboxService.onConsentBlocked = {
+            TransferLog.add(
+                c,
+                "Quick Share",
+                0L,
+                sent = false,
+                ok = false,
+                why = Strings.t(Prefs.lang(c), "qsConsentBlocked"),
+            )
+        }
+        // كل رفض استقبال بيسيب سبب مكتوب على الشاشة (في سجل التحويلات) — مش
+        // «مرفوض» من غير تفسير. الأسباب جاية من الخدمة بمفتاح.
+        QuickShareInboxService.onConsentRefused = { reasonKey ->
+            val key = when (reasonKey) {
+                QuickShareInboxService.REASON_KEY_OFF -> "qsRefusedKeyOff"
+                QuickShareInboxService.REASON_NO_UI -> "qsRefusedNoUi"
+                QuickShareInboxService.REASON_TIMEOUT -> "qsRefusedTimeout"
+                QuickShareInboxService.REASON_DECLINED -> "qsRefusedDeclined"
+                else -> "whyQsRejected"
+            }
+            TransferLog.add(
+                c, "Quick Share", 0L, sent = false, ok = false,
+                why = Strings.t(Prefs.lang(c), key),
+            )
+        }
+        // إشعار الخدمة الوحيد (غير مرئي على 13+) جاي من :app — الموديول مش شايفه.
+        QuickShareForeground.provider = { svc, type -> Notifications.startForeground(svc, type, 7710) }
+        // موافقة الاستقبال: الشيت جوه التطبيق. التطبيق مش في المقدمة = false،
+        // والخدمة بترجع للإشعار وبعده للرفض المسجل (قرار Amr: مفيش إذن إشعارات).
+        QuickShareConsentUi.show = { request -> QuickShareConsentState.offer(request) }
+        QuickShareConsentUi.dismiss = { id -> QuickShareConsentState.clear(id) }
+        // بوّابة الشبكة المحلية: البلوتوث بيعلن بس لما مفيش شبكة.
+        QuickShareLinkGate.hasLocalLink = { LinkGate.hasLocalLink() }
+        // الشبكة اتغيّرت؟ إعادة تنسيق فورًا بدل انتظار التكة.
+        LinkGate.onChange = { refresh() }
         running = true
         note = ""
         reconcile()
@@ -98,6 +138,11 @@ object ShareEngine {
 
     /** المقدمة/الخلفية: بتغيّر وضع البلوتوث بس. الإعلان بيفضل شغال. */
     fun setForeground(value: Boolean) {
+        // شيت موافقة Quick Share بيتعرض بس والتطبيق قدام المستخدم. الكتابة دي
+        // **قبل** شرط الخروج: الشرط بيرجع بدري لما القيمة متساوية، وكان بيخلي
+        // الكتابة ما تحصلش أبدًا (foreground بيبدأ true في السطر 48 وبيتحط true
+        // في start()). الشاشة كمان بتكتبها مباشرة من دورة حياتها.
+        QuickShareConsentState.appVisible = value
         if (foreground == value) return
         foreground = value
         if (running) reconcile()

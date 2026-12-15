@@ -155,13 +155,27 @@ object WifiDirectLink {
     /** مرجع ضعيف للـActivity — لإعادة المحاولة بعد خطأ عابر من غير ما نمسك Activity حيّة. */
     private var activityRef: java.lang.ref.WeakReference<Activity>? = null
 
+    /**
+     * مين اللي شغّل المسار: الشاشة ولا خدمة الاستقبال.
+     *
+     * الخدمة هي المالك الحقيقي: مجموعة الواي فاي مباشر لازم تتفتح والتطبيق في
+     * الخلفية، والاستقبال لازم يفضل شغال بعد ما الشاشة تخرج من المقدمة. الشاشة
+     * بقت مالكًا ثانويًا: بتحدّث مرجعها بس، ومابتوقفش حاجة الخدمة شغّلاها.
+     */
+    private enum class Owner { NONE, ACTIVITY, SERVICE }
+    private var owner = Owner.NONE
+
     // ---------------------------------------------------------------- إعدادات
 
     private fun prefs(context: Context) =
         context.getSharedPreferences("infinity", Context.MODE_PRIVATE)
 
-    /** الـtoggle — مقفول افتراضيًا. */
-    fun enabled(context: Context) = prefs(context).getBoolean("wifiDirect", false)
+    /**
+     * الـtoggle — **مفتوح افتراضيًا**: المسار الأوفلاين جزء من التطبيق نفسه،
+     * والمستخدم مش المفروض يدوّر على مفتاح عشان جهازين يتكلموا. المفتاح فاضل
+     * في التفضيلات للقراءة والتشخيص، ومش بوّابة على السلوك التلقائي.
+     */
+    fun enabled(context: Context) = prefs(context).getBoolean("wifiDirect", true)
 
     fun setEnabled(context: Context, value: Boolean) {
         try {
@@ -227,43 +241,111 @@ object WifiDirectLink {
 
     // ------------------------------------------------------------- دورة الحياة
 
-    /** يتنادى مع onResume؛ مابيعملش حاجة لو الـtoggle مقفول. مفيش طلب صلاحية هنا. */
+    /**
+     * يتنادى مع onResume. لو الخدمة شغّالة المسار، بيسجّل الشاشة بس وبيخرج —
+     * مش بيفك حاجة ومش بيعيد التسجيل.
+     */
     fun start(activity: Activity, handle: NodeHandle?) {
         try {
-            startInner(activity, handle)
+            activityRef = java.lang.ref.WeakReference(activity)
+            if (handle != null) node = handle
+            if (running && owner == Owner.SERVICE) return
+            startInner(activity.applicationContext, handle, Owner.ACTIVITY)
         } catch (t: Throwable) {
             fail("start", t)
         }
     }
 
-    private fun startInner(activity: Activity, handle: NodeHandle?) {
+    /**
+     * يتنادى من خدمة الاستقبال: المسار بيفضل شغال والتطبيق في الخلفية، والمجموعة
+     * بتتفتح والمستقبل سامع من غير ما الشاشة تكون موجودة أصلًا.
+     */
+    fun startFromService(context: Context, handle: NodeHandle?) {
+        try {
+            if (handle != null) node = handle
+            if (running && owner == Owner.SERVICE) return
+            startInner(context.applicationContext, handle, Owner.SERVICE)
+        } catch (t: Throwable) {
+            fail("startFromService", t)
+        }
+    }
+
+    /** الشاشة خرجت من المقدمة: بنسيب مرجعها بس. الخدمة لو شغّالة، الشغل بيكمل. */
+    fun detachActivity() {
+        activityRef = null
+        if (owner == Owner.ACTIVITY) stop()
+    }
+
+    /**
+     * تفريغ الراديو لصاحب تاني (نقطة الاتصال): بنوقف المسار كله، وبعدها
+     * بنشيل أي مجموعة P2P إحنا فاتحاها، وبنستنى الإنترفيس يختفي فعلًا قبل ما
+     * نقول خلصنا — لأن النظام بيعتبر أي مجموعة قائمة «هوت سبوت» وبيطلب إطفاءه.
+     */
+    fun releaseRadio(context: Context, onDone: () -> Unit) {
+        stop()
+        val app = context.applicationContext
+        Thread {
+            runCatching {
+                val mgr = app.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager
+                val ch = mgr?.initialize(app, Looper.getMainLooper(), null)
+                if (mgr != null && ch != null) {
+                    runCatching { mgr.cancelConnect(ch, null) }
+                    runCatching { mgr.removeGroup(ch, null) }
+                }
+                // بنستنى الإنترفيس يروح (حد أقصى ~٢.٤ ثانية)
+                for (i in 0 until 12) {
+                    if (!p2pInterfacePresent()) break
+                    Thread.sleep(200)
+                }
+            }
+            main.post { onDone() }
+        }.start()
+    }
+
+    private fun p2pInterfacePresent(): Boolean = try {
+        java.net.NetworkInterface.getNetworkInterfaces().toList().any { ni ->
+            val n = ni.name?.lowercase() ?: ""
+            (n.startsWith("p2p") || n.startsWith("ap") || n.startsWith("swlan")) && ni.isUp
+        }
+    } catch (t: Throwable) {
+        false
+    }
+
+    /** الخدمة وقفت: بنفك بس لو هي اللي مالكاها. */
+    fun stopFromService() {
+        if (owner == Owner.SERVICE) stop()
+    }
+
+    private fun startInner(c: Context, handle: NodeHandle?, who: Owner) {
         node = handle
-        val c = activity.applicationContext
         ctx = c
-        activityRef = java.lang.ref.WeakReference(activity)
         if (!enabled(c)) {
             note = ""
             return
         }
-        if (running) return
-        if (!supported(activity)) {
+        if (running) {
+            // شغّال بالفعل: بنرقّي الملكية لو الخدمة هي اللي طلبت، بدل ما نعيد التسجيل.
+            if (who == Owner.SERVICE) owner = Owner.SERVICE
+            return
+        }
+        if (!supported(c)) {
             note = "wdUnsupported"
             return
         }
         // الصلاحية بتتطلب من دوسة المستخدم على المفتاح بس (في الإعدادات)، مش من هنا
-        if (ContextCompat.checkSelfPermission(activity, permission()) !=
+        if (ContextCompat.checkSelfPermission(c, permission()) !=
             PackageManager.PERMISSION_GRANTED
         ) {
             note = "wdPermission"
             return
         }
         // قبل أندرويد ١٣: الصلاحية + خدمات الموقع شغالة، وإلا الاكتشاف بيفشل
-        if (Build.VERSION.SDK_INT < PERMISSION_SDK && !locationServicesOn(activity)) {
+        if (Build.VERSION.SDK_INT < PERMISSION_SDK && !locationServicesOn(c)) {
             note = "wdLocationOff"
             return
         }
-        val mgr = activity.getSystemService(Context.WIFI_P2P_SERVICE) as WifiP2pManager
-        val ch = mgr.initialize(activity, Looper.getMainLooper(), null) ?: run {
+        val mgr = c.getSystemService(Context.WIFI_P2P_SERVICE) as WifiP2pManager
+        val ch = mgr.initialize(c, Looper.getMainLooper(), null) ?: run {
             note = "wdUnsupported"
             return
         }
@@ -287,9 +369,9 @@ object WifiDirectLink {
         }
         val registered = try {
             if (Build.VERSION.SDK_INT >= 33) {
-                activity.registerReceiver(rec, filter, Context.RECEIVER_NOT_EXPORTED)
+                c.registerReceiver(rec, filter, Context.RECEIVER_NOT_EXPORTED)
             } else {
-                activity.registerReceiver(rec, filter)
+                c.registerReceiver(rec, filter)
             }
             true
         } catch (t: Throwable) {
@@ -303,6 +385,7 @@ object WifiDirectLink {
         }
         receiver = rec
         running = true
+        owner = who
         note = "wdSearching"
         discover()
         requestSelf()
@@ -324,6 +407,7 @@ object WifiDirectLink {
     /** الفك نفسه — كل خطوة فيه محمية، ومابيرميش استثناء. */
     private fun teardown() {
         running = false
+        owner = Owner.NONE
         main.removeCallbacks(tick)
         main.removeCallbacks(retry)
         val rec = receiver
@@ -356,6 +440,13 @@ object WifiDirectLink {
         override fun run() {
             if (!running) return
             try {
+                // البحث الدوري بيخلق ويدمّر إنترفيس p2p على أجهزة كتير، والخلخلة
+                // دي هي اللي النظام بيفسّرها «هوت سبوت شغال» وبيطلب إطفاءه.
+                // فبنبحث بس والشاشة موجودة؛ في الخلفية مفيش مسح خالص.
+                if (activityRef?.get() == null) {
+                    main.postDelayed(this, TICK_MS)
+                    return
+                }
                 discover()
                 onPeers()
                 // مفيش اكتشاف خدمات هنا: ده بيشتغل عند الطلب بس (start،
@@ -370,8 +461,10 @@ object WifiDirectLink {
 
     /** إعادة محاولة بعد خطأ عابر: بترجع تحاول لو المفتاح لسه مفتوح. */
     private val retry = Runnable {
-        val activity = activityRef?.get()
-        if (activity != null && enabled(activity.applicationContext)) start(activity, node)
+        val c = ctx ?: return@Runnable
+        if (!enabled(c)) return@Runnable
+        val who = owner
+        if (who != Owner.NONE) startInner(c, node, who)
     }
 
     // ---------------------------------------------------------------- الاكتشاف
@@ -934,6 +1027,13 @@ object WifiDirectLink {
             main.postDelayed(timeout, LINK_TIMEOUT_MS)
             val handle = node
             val go = groupOwnerAddress
+            if (Hotspot.isOn()) {
+                // نقطة اتصال البوابة ماسكة الراديو: مفيش اتصال مباشر في نفس
+                // الوقت. بنقولها صريحة بدل ما نفشل بصمت.
+                note = "hsHoldsRadio"
+                finishLink(null)
+                return
+            }
             if (groupFormed && isGroupOwner) {
                 // إحنا الـowner: إحنا اللي بنستقبل، مبنبتديش إحنا. اللي يدوس هو الطرف التاني.
                 note = "wdWaiting"

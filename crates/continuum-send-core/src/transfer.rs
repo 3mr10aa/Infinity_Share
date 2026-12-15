@@ -258,6 +258,12 @@ impl ReceiveSession {
     }
 }
 
+/// بقايا النقل الأقدم من كده بتتحذف عند فتح النواة (٢٤ ساعة).
+const STALE_AFTER_SECS: u64 = 24 * 60 * 60;
+
+/// أقصى عدد مدخلات بنفحصها في كل مجلد وقت التنضيف.
+const SWEEP_LIMIT: usize = 200;
+
 pub struct TransferStore {
     root: PathBuf,
     inbox: RwLock<PathBuf>,
@@ -268,10 +274,58 @@ impl TransferStore {
         let root = data_dir.join("transfers");
         fs::create_dir_all(&root)?;
         fs::create_dir_all(inbox)?;
-        Ok(Self {
+        let store = Self {
             root,
             inbox: RwLock::new(inbox.to_path_buf()),
-        })
+        };
+        // بقايا النقل الميت بتتنضّف مرة واحدة عند الفتح: جلسة اتقطعت في نصها
+        // (الطرف التاني مشي، أو العملية اتقتلت) بتسيب `payload.part` على القرص
+        // للأبد من غير الفحص ده.
+        store.sweep_stale();
+        Ok(store)
+    }
+
+    /// حذف بقايا النقل الميت. الحد: أقدم من [STALE_AFTER_SECS]، وبفحص
+    /// [SWEEP_LIMIT] مدخل في كل مجلد — عشان الفتح يفضل سريع مهما تراكم.
+    ///
+    /// النقل الشغّال مش بيتأثر: `payload.part` بيتكتب فيه باستمرار فـmtime
+    /// بتاعه جديد دايمًا.
+    pub fn sweep_stale(&self) -> usize {
+        let now = crate::util::now_unix();
+        let mut removed = 0usize;
+        let stale = |path: &Path| -> bool {
+            fs::metadata(path)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| now.saturating_sub(d.as_secs()) > STALE_AFTER_SECS)
+                .unwrap_or(false)
+        };
+        if let Ok(entries) = fs::read_dir(&self.root) {
+            for entry in entries.flatten().take(SWEEP_LIMIT) {
+                let dir = entry.path();
+                if !dir.is_dir() {
+                    continue;
+                }
+                if stale(&dir.join("payload.part")) && fs::remove_dir_all(&dir).is_ok() {
+                    removed += 1;
+                }
+            }
+        }
+        // ملفات LocalSend المؤقتة بتتكتب في مجلد الاستلام نفسه.
+        let inbox = self.inbox();
+        if let Ok(entries) = fs::read_dir(&inbox) {
+            for entry in entries.flatten().take(SWEEP_LIMIT) {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if !name.starts_with(".localsend-partial-") {
+                    continue;
+                }
+                if stale(&entry.path()) && fs::remove_file(entry.path()).is_ok() {
+                    removed += 1;
+                }
+            }
+        }
+        removed
     }
 
     pub fn inbox(&self) -> PathBuf {

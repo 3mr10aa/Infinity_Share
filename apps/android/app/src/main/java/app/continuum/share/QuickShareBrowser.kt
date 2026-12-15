@@ -169,6 +169,8 @@ object QuickShareBrowser {
         if (port <= 0) return null
         val host = runCatching { info.host?.hostAddress }.getOrNull()
         if (host.isNullOrBlank()) return null
+        // انعكاس ذاتي: الجهاز بيلاقي نفسه (R4)
+        if (isOwnAddress(host)) return null
         val raw = runCatching { info.attributes?.get("n") }.getOrNull()
         val name = raw?.let { decodeName(it) } ?: decodeInstanceName(info.serviceName) ?: info.serviceName
         return Peer(
@@ -204,6 +206,16 @@ object QuickShareBrowser {
         if (raw.size < 5) return@runCatching null
         String(raw, 1, 4, Charsets.US_ASCII)
     }.getOrNull()
+
+    /** عنوان من عناوين الجهاز نفسه — الصف ده مش جهاز تاني. */
+    private fun isOwnAddress(host: String): Boolean = runCatching {
+        java.net.NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }
+            .mapNotNull { it.hostAddress }
+            .toSet()
+            .contains(host)
+    }.getOrDefault(false)
 
     private fun ownEndpointId(context: Context): String =
         runCatching { String(QuickShareBle.endpointId(context), Charsets.US_ASCII) }.getOrDefault("")

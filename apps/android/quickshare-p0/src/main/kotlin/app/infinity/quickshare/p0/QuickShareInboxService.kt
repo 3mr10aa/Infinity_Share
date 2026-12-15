@@ -111,29 +111,22 @@ public class QuickShareInboxService : Service() {
     }
 
     private fun startForegroundNow() {
+        val custom = QuickShareForeground.provider
+        if (custom != null) {
+            // إشعار التطبيق الوحيد: مخفي على أندرويد 13+، مفيش نص ولا زرار.
+            custom(this, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            return
+        }
         val manager = getSystemService(NotificationManager::class.java)
         manager?.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(FALLBACK_CHANNEL_ID, FALLBACK_CHANNEL_NAME, NotificationManager.IMPORTANCE_MIN),
         )
-        val stopIntent =
-            Intent(this, QuickShareStopReceiver::class.java)
-                .setAction(QuickShareStopReceiver.ACTION_STOP)
-        val stopPendingIntent =
-            PendingIntent.getBroadcast(
-                this,
-                0,
-                stopIntent,
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
         val notification =
-            NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle(CHANNEL_NAME)
-                .setContentText(NOTIFICATION_TEXT)
+            NotificationCompat.Builder(this, FALLBACK_CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setOngoing(true)
-                .addAction(
-                    NotificationCompat.Action.Builder(0, "إيقاف", stopPendingIntent).build(),
-                )
+                .setShowWhen(false)
+                .setSilent(true)
                 .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ServiceCompat.startForeground(
@@ -154,7 +147,7 @@ public class QuickShareInboxService : Service() {
         val receiver =
             TcpReceiverServer(
                 parentScope = scope,
-                factoryProvider = { InboxDestinationFactory(inbox) },
+                factoryProvider = { InboxDestinationFactory(inbox) { name -> QuickSharePrefs.recordReceived(this, name) } },
             )
         val bound = receiver.start()
         server = receiver
@@ -235,52 +228,70 @@ public class QuickShareInboxService : Service() {
         val name = (metadata?.items?.firstOrNull() as? TransferItem.File)?.name ?: "Quick Share"
         val size = metadata?.totalSize ?: 0L
         Log.w(TAG, "استقبال Quick Share فشل ($name، $size بايت): ${reason ?: "من غير سبب"}")
-        runCatching { onReceiveFailed?.invoke(name, size) }
-        runCatching { notifyFailure(name) }
-    }
-
-    /** إشعار فشل الاستقبال — نص واحد واضح، والضغط بيفتح التطبيق. */
-    private fun notifyFailure(name: String) {
-        val manager = getSystemService(NotificationManager::class.java) ?: return
-        manager.createNotificationChannel(
-            NotificationChannel(FAILED_CHANNEL_ID, FAILED_CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT),
-        )
-        val open = packageManager.getLaunchIntentForPackage(packageName)?.let { intent ->
-            PendingIntent.getActivity(
-                this, 0, intent, PendingIntent.FLAG_IMMUTABLE,
-            )
-        }
-        val builder = NotificationCompat.Builder(this, FAILED_CHANNEL_ID)
-            .setContentTitle("Quick Share")
-            .setContentText(FAILED_TEXT)
-            .setSmallIcon(android.R.drawable.stat_notify_error)
-            .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
-        if (name.isNotBlank() && name != "Quick Share") builder.setSubText(name)
-        if (open != null) builder.setContentIntent(open)
-        manager.notify(FAILED_NOTIFICATION_ID, builder.build())
+        runCatching { onReceiveFailed?.invoke(name, size, reason.orEmpty()) }
     }
 
     /**
-     * موافقة صريحة لكل استقبال: إشعار فيه المرسل والملف والحجم وزرارين.
-     * لو المستخدم ما ردّش خلال [CONSENT_TIMEOUT_MS] بنرفض. لو المفتاح مقفول
-     * وقت الطلب بنرفض فورًا.
+     * موافقة صريحة لكل استقبال. الترتيب:
+     *
+     *  ١. التطبيق قدام المستخدم ← **شيت جوه الشاشة** فيه المرسل والملف والحجم
+     *     وكود التأكيد. مفيش إشعار، ومفيش إذن إشعارات، فما فيش سبب للرفض.
+     *  ٢. التطبيق في الخلفية وإشعار ممكن يوصل ← الإشعار بزراريه.
+     *  ٣. مفيش شيت ومفيش إشعار ← رفض فوري وصف في السجل (زي ما اتطلب بالحرف).
+     *
+     * والمهلة واحدة في الحالات التلاتة: بعد [CONSENT_TIMEOUT_MS] رفض.
      */
     private fun requestConsent(connection: InboundConnection, metadata: TransferMetadata) {
         if (!QuickSharePrefs.keyOn(this)) {
             Log.i(TAG, "مفتاح الاستقبال مقفول — رفض الطلب فورًا")
             connection.submitUserConsent(false)
+            noteRefusal(REASON_KEY_OFF)
             return
         }
         val requestId = UUID.randomUUID().toString()
         QuickShareConsentRegistry.register(requestId, connection)
-        QuickShareConsentNotifier.post(this, requestId, metadata)
-        Log.i(TAG, "طلب استقبال معلّق على موافقة المستخدم ($requestId)")
+        val request = QuickShareConsentUi.Request(
+            id = requestId,
+            sender = metadata.sourceDeviceName?.takeIf { it.isNotBlank() } ?: "جهاز قريب",
+            summary = QuickShareConsentNotifier.describe(metadata),
+            pin = metadata.pin,
+        )
+        // أثر دائم قبل أي قرار: مين طلب، إيه، وأي فرع. من غير ده كل رفض كان
+        // بيسيب صفر أثر على الجهاز المستقبِل، وما كانش فيه طريقة نعرف بيها
+        // إذا كان الطلب وصل أصلًا.
+        val stamp = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+            .format(java.util.Date())
+        fun trace(branch: String) {
+            QuickSharePrefs.recordAttempt(
+                this,
+                "$stamp · من ${request.sender} · ${request.summary} · $branch",
+            )
+        }
+        val inApp = runCatching { QuickShareConsentUi.show?.invoke(request) }.getOrNull() == true
+        trace(if (inApp) "شيت داخل التطبيق" else "مفيش شيت")
+        if (!inApp) {
+            if (!QuickShareConsentNotifier.canPost(this)) {
+                // مفيش طريقة نسأل بيها: مفيش شاشة ومفيش إشعار. رفض فوري وصف
+                // في السجل، بدل تعليق ٦٠ ثانية ينتهي برفض صامت.
+                Log.i(TAG, "مفيش شيت ولا إشعار — رفض الطلب فورًا وكتابة صف في السجل")
+                trace("رفض: مفيش شيت ولا إشعار")
+                QuickShareConsentRegistry.take(requestId)
+                connection.submitUserConsent(false)
+                runCatching { onConsentBlocked?.invoke() }
+                noteRefusal(REASON_NO_UI)
+                return
+            }
+            QuickShareConsentNotifier.post(this, requestId, metadata)
+        }
+        Log.i(TAG, "طلب استقبال معلّق على موافقة المستخدم ($requestId، شيت=$inApp)")
         scope.launch {
             delay(CONSENT_TIMEOUT_MS)
             if (QuickShareConsentRegistry.take(requestId) != null) {
                 Log.i(TAG, "مهلة الموافقة خلصت (${CONSENT_TIMEOUT_MS / 1000} ثانية) — رفض")
+                trace("رفض: المهلة خلصت")
                 connection.submitUserConsent(false)
+                noteRefusal(REASON_TIMEOUT)
+                runCatching { QuickShareConsentUi.dismiss?.invoke(requestId) }
                 QuickShareConsentNotifier.cancel(this@QuickShareInboxService)
             }
         }
@@ -288,26 +299,47 @@ public class QuickShareInboxService : Service() {
 
     public companion object {
         private const val TAG = "QuickShareP0"
-        private const val CHANNEL_ID = "quickshare-p0"
-        private const val CHANNEL_NAME = "Quick Share (تجربة)"
-        // مفيش أي مدة في النص عن قصد: المستقبل بيفضل شغال لحد ما المستخدم يقفله
-        // من زرار «إيقاف» هنا أو من المفتاح في الإعدادات. أي ذكر لمدة كان بيوعد
-        // بحاجة الكود مبيعملها.
-        private const val NOTIFICATION_TEXT =
-            "مستقبل Quick Share شغال — بيفضل شغال لحد ما تقفله من الزرار ده"
+        private const val FALLBACK_CHANNEL_ID = "quickshare-svc"
+        private const val FALLBACK_CHANNEL_NAME = "Quick Share"
         private const val NOTIFICATION_ID = 7710
-        private const val FAILED_NOTIFICATION_ID = 7712
-        private const val FAILED_CHANNEL_ID = "quickshare-failed"
-        private const val FAILED_CHANNEL_NAME = "Quick Share"
-        // نص عربي زي باقي إشعارات الموديول ده (مفيش Strings هنا: الموديول مش شايف :app).
-        private const val FAILED_TEXT = "الاستقبال فشل — الملف ما وصلش"
 
         /**
          * جسر للسجل: التطبيق بيحط هنا دالة بتكتب صف فاشل في سجل التحويلات
          * (TransferLog في :app). الموديول مش شايف :app، فالجسر في اتجاه واحد.
          */
         @Volatile
-        public var onReceiveFailed: ((name: String, size: Long) -> Unit)? = null
+        public var onReceiveFailed: ((name: String, size: Long, reason: String) -> Unit)? = null
+
+        /**
+         * جسر للسجل: محاولة استقبال اتلغت لأن الإشعارات مقفولة والتطبيق مقفول،
+         * فمفيش طريقة نسأل المستخدم. التطبيق بيكتب صف واضح في سجل التحويلات.
+         */
+        @Volatile
+        public var onConsentBlocked: (() -> Unit)? = null
+
+        /**
+         * جسر لسبب الرفض: كل رفض بيتنادى هنا بمفتاح السبب، والتطبيق بيكتبه في
+         * سجل التحويلات وفي اللوج. مفيش رفض صامت في التطبيق.
+         */
+        @Volatile
+        public var onConsentRefused: ((reasonKey: String) -> Unit)? = null
+
+        /** مفتاح السبب: المفتاح مقفول من الإعدادات. */
+        public const val REASON_KEY_OFF: String = "keyOff"
+
+        /** مفتاح السبب: مفيش شيت ومفيش إشعار، فمفيش طريقة نسأل بيها. */
+        public const val REASON_NO_UI: String = "noUi"
+
+        /** مفتاح السبب: المهلة خلصت والمستخدم ما ردّش. */
+        public const val REASON_TIMEOUT: String = "timeout"
+
+        /** مفتاح السبب: المستخدم رفض بنفسه. */
+        public const val REASON_DECLINED: String = "declined"
+
+        /** يبلّغ التطبيق بسبب الرفض — نداء واحد، ومفيش استثناء بيطلع منه. */
+        public fun noteRefusal(reasonKey: String) {
+            runCatching { onConsentRefused?.invoke(reasonKey) }
+        }
 
         /**
          * منفذ مستقبل Quick Share الحالي، أو null لو الخدمة مش شغالة.
@@ -335,6 +367,12 @@ public class QuickShareInboxService : Service() {
         }
 
         public fun start(context: Context) {
+            // نقطة عبور واحدة: مفيش مستقبل Quick Share بيبدأ والمفتاح مقفول،
+            // مهما كان اللي بينادي.
+            if (!QuickSharePrefs.keyOn(context)) {
+                Log.i(TAG, "استقبال Quick Share مقفول — مفيش تشغيل")
+                return
+            }
             runCatching {
                 ContextCompat.startForegroundService(
                     context,

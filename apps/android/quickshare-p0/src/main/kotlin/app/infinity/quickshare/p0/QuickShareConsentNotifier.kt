@@ -61,6 +61,17 @@ internal object QuickShareConsentNotifier {
         manager.notify(NOTIFICATION_ID, notification)
     }
 
+    /**
+     * هل الإشعار ده ممكن يوصل للمستخدم فعلًا؟ الإذن ممكن يكون مرفوض، أو القناة
+     * مقفولة من إعدادات النظام. لو لأ، السؤال مالوش وجود والرفض هو الصح.
+     */
+    fun canPost(context: Context): Boolean = runCatching {
+        val nm = androidx.core.app.NotificationManagerCompat.from(context)
+        if (!nm.areNotificationsEnabled()) return@runCatching false
+        val channel = nm.getNotificationChannel(CHANNEL_ID)
+        channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
+    }.getOrDefault(false)
+
     fun cancel(context: Context) {
         context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
     }
@@ -83,7 +94,8 @@ internal object QuickShareConsentNotifier {
         )
     }
 
-    private fun describe(metadata: TransferMetadata): String {
+    /** ملخص الطلب اللي بيتعرض للمستخدم — نفس النص في الإشعار وفي الشيت. */
+    internal fun describe(metadata: TransferMetadata): String {
         val files = metadata.items.filterIsInstance<TransferItem.File>()
         val first = files.firstOrNull()
         val count = metadata.items.size

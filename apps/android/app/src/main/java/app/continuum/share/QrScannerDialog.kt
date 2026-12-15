@@ -314,7 +314,7 @@ fun QrScannerDialog(
 
 /* أيقونة قفل صغيرة (X) — مرسومة بالكانفس زي باقي أيقونات التطبيق. */
 @Composable
-private fun GlyphClose(color: Color) {
+fun GlyphClose(color: Color) {
     Canvas(Modifier.size(14.dp)) {
         val s = 1.8.dp.toPx()
         drawLine(color, Offset(0f, 0f), Offset(size.width, size.height), s)

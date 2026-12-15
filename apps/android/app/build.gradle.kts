@@ -11,7 +11,7 @@ val ksProps = Properties().apply {
    مفيش قراءة لـgit هنا بالقصد: قراءة git وقت الإعداد بتفشل على أي وكيل بناء
    مش عنده .git، وفشل الإعداد بيقفل كل بناء مش نسخة الاختبار بس.
    مفيش سوفِكس = "local"، وده مقصود: بيقول بوضوح إن الـCI مابعتش الحاجة. */
-val baseVersionName = "0.4.1"
+val baseVersionName = "0.4.2"
 val devSuffix: String = (findProperty("buildSuffix") as String?)?.trim()
     ?.takeIf { it.isNotEmpty() } ?: "local"
 val devCounter: Int = (findProperty("buildCounter") as String?)?.toIntOrNull() ?: 0
@@ -31,7 +31,7 @@ android {
         applicationId = "app.continuum.share"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
+        versionCode = 35
         versionName = baseVersionName
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
@@ -88,6 +88,12 @@ android {
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
+    // اختبارات الوحدة بتتنفّذ على JVM: أي نداء أندرويد بيرجّع القيمة الافتراضية
+    // بدل ما يرمي استثناء. ده اللي بيخلي حارس ShareEngineConsentTest ممكن
+    // (كائنات Compose وHandler بتتبني من غير روبوت).
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -106,6 +112,9 @@ dependencies {
     implementation("com.google.zxing:core:3.5.4")
     // الفرع quickshare-p0: نقطة الوصل مع Quick Share (إضافة فقط).
     implementation(project(":quickshare-p0"))
+    // مسار الإرسال لـQuick Share الرسمي (OutboundConnection/FileSource) —
+    // الموديول ده implementation جوه :quickshare-p0، مش بيتورّث.
+    implementation(project(":core-protocol"))
     // UniFFI-generated Kotlin bindings are generated into src/main/java/uniffi
     // by scripts/build-android.sh (cargo-ndk + uniffi-bindgen).
 }

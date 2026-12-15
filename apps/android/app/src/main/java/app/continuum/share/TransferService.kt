@@ -1,45 +1,35 @@
 package app.continuum.share
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.IBinder
+import android.os.PowerManager
 
-/** Foreground service keeping the Rust node (receiving + discovery) alive. */
+/**
+ * Foreground service keeping the Rust node (receiving + discovery) alive.
+ *
+ * الإشعار الوحيد اللي بتعمله الخدمة غير مرئي على أندرويد 13+ (مفيش إذن
+ * إشعارات مطلوب)، ومفيش نص «بنستقبل» ولا أي إشعار تاني.
+ */
 class TransferService : Service() {
     private var multicastLock: WifiManager.MulticastLock? = null
+    private var wake: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, "∞", NotificationManager.IMPORTANCE_LOW)
-        )
-        // الإشعار لازم يتعرض فورًا — النظام بيقتل الخدمة لو اتأخر — فبيتعرض بالعنوان
-        // بس. جملة «بنستقبل» بتتحط بعد ما النواة تقوم فعلًا: قبل كده كانت الخدمة
-        // بتقول إنها بتستقبل ونواة مش موجودة أصلًا.
-        startForeground(NOTIF_ID, buildNotification(receiving = false))
-        Thread {
-            val started = runCatching { NodeHolder.init(applicationContext) }
-                .onFailure { android.util.Log.e("TransferService", "core init failed", it) }
-                .isSuccess
-            if (!started) {
-                // مفيش نواة = مفيش استقبال: الخدمة بتقف والإشعار بيتشال.
-                runCatching { stopSelf() }
-                return@Thread
-            }
-            runCatching {
-                getSystemService(NotificationManager::class.java)
-                    ?.notify(NOTIF_ID, buildNotification(receiving = true))
-            }
-        }.start()
+        // إعادة تشغيل تلقائية (START_STICKY) بتحصل والتطبيق في الخلفية، وأندرويد
+        // ممكن يرفض ترقية الخدمة للمقدمة في الحالة دي. رفض الترقية مايكسرش
+        // التطبيق: الخدمة تفضل شغالة كخدمة خلفية والنود بيفضل سامع لحد ما النظام
+        // يقرر يوقفها — وده أهون من إن العملية كلها تقع.
+        runCatching { Notifications.startForeground(this, foregroundType(), NOTIF_ID) }
+            .onFailure { android.util.Log.w("TransferService", "foreground promotion refused: ${it.message}") }
+        // القفل قبل المحرك (R2): المحرك بيفتح سوكيتات الاكتشاف، ومن غير القفل
+        // الحزم المتعددة مش بتوصل.
         val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         multicastLock = wifi.createMulticastLock("infinity-discovery").apply {
             setReferenceCounted(false)
@@ -48,39 +38,88 @@ class TransferService : Service() {
                 android.util.Log.w("TransferService", "multicast lock not acquired: ${it.message}")
             }
         }
+        LinkGate.install(applicationContext)
+        Thread {
+            val started = runCatching { NodeHolder.init(applicationContext) }
+                .onFailure { android.util.Log.e("TransferService", "core init failed", it) }
+                .isSuccess
+            // مفيش نواة = مفيش استقبال: الخدمة بتقف.
+            if (!started) runCatching { stopSelf() }
+            // مسار الواي فاي مباشر ملك الخدمة مش الشاشة: مجموعة P2P لازم تتفتح
+            // والاستقبال لازم يشتغل والتطبيق في الخلفية. قبل كده المستمع كان
+            // بيتسجّل من الـActivity وبيتفك في onPause، فمجموعة بتتكوّن والتطبيق
+            // مقفول مكانش حد سامعها.
+            if (started) runCatching { WifiDirectLink.startFromService(applicationContext, NodeHolder.handle) }
+        }.start()
     }
 
-    /** إشعار الخدمة: العنوان دايمًا، وجملة الاستقبال بعد ما النواة تقوم بس. */
-    private fun buildNotification(receiving: Boolean): Notification {
-        val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE
-        )
-        val builder = Notification.Builder(this, CHANNEL)
-            .setContentTitle("∞")
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentIntent(open)
-            .setOngoing(true)
-        if (receiving) builder.setContentText(Strings.t(Prefs.lang(this), "receivingOn"))
-        return builder.build()
+    /**
+     * START_STICKY: لو النظام قتل العملية، بيرجّع الخدمة لوحدها لما يقدر. مش ضمان
+     * (ضغط الذاكرة ممكن يقتلها تاني)، لكنه أحسن من إن الاستقبال يفضل واقف لحد ما
+     * المستخدم يفتح التطبيق.
+     */
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+
+    /**
+     * التاسك اتشال من الريكوتس. القرار: الاستقبال بيكمل — `stopWithTask="false"`
+     * في المانيفست، وهنا بنسيب الخدمة شغالة عن قصد. مفيش stopSelf هنا.
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        android.util.Log.i("TransferService", "task removed — keeping the receiver alive")
+        super.onTaskRemoved(rootIntent)
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
+    /**
+     * النظام بيقول لنا إن وقت الخدمة خلص (أندرويد 15 بحدد أنواع الخدمات
+     * الطويلة). بنقفل النواة بنضافة وبنسيب ملاحظة تظهر للمستخدم في الإعدادات.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        runCatching { NodeHolder.handle?.shutdown() }
+        NodeHolder.handle = null
+        Prefs.setReceiveStoppedBySystem(this, true)
+        stopSelf()
+    }
 
-    /* التنضيف كله هنا وبس: النظام بيوقف الخدمة لما التاسك يتشال (stopWithTask=true)،
-       وonDestroy بيتنادى في الحالتين — فمفيش مسارين ومفيش تنضيف ممكن يتخطّى. */
+    /* التنضيف كله هنا وبس. الخدمة بتموت بثلاث طرق: المستخدم وقّفها، أو IdleShutdown
+       (سكون والاستقبال في الخلفية مقفول)، أو النظام وقّفها (onTimeout/ضغط ذاكرة).
+       إزالة التاسك من الريكوتس مش من الطرق دي. */
     override fun onDestroy() {
+        runCatching { WifiDirectLink.stopFromService() }
         runCatching { NodeHolder.handle?.shutdown() }
         NodeHolder.handle = null
         runCatching { multicastLock?.release() }
         multicastLock = null
+        dropWake()
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         super.onDestroy()
     }
 
+    /**
+     * نوع الخدمة: `dataSync` للاستقبال المحدود، و`connectedDevice` للاستقبال
+     * الدايم (المفتاح مفتوح) لأن `dataSync` ليها حد ٦ ساعات في اليوم على أندرويد 15.
+     */
+    private fun foregroundType(): Int =
+        if (Prefs.receiveBg(this)) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+
+    /** WakeLock أثناء النقل (R1): الشاشة مطفية والنقل بيكمل. */
+    fun holdWake() {
+        if (wake?.isHeld == true) return
+        val pm = getSystemService(PowerManager::class.java)
+        wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "infinity:transfer").apply {
+            setReferenceCounted(false)
+            acquire(30 * 60 * 1000L)   // سقف أمان، بيتفك بعد النقل
+        }
+    }
+
+    fun dropWake() {
+        runCatching { wake?.release() }
+        wake = null
+    }
+
     companion object {
-        private const val CHANNEL = "infinity"
         private const val NOTIF_ID = 1
+
         fun start(ctx: Context) {
             ctx.startForegroundService(Intent(ctx, TransferService::class.java))
         }
